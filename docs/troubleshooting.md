@@ -41,6 +41,7 @@ The PC's IP can change (DHCP). If it does, send `agent <new ip>` and `reboot` ov
 
 | Symptom | Cause / fix |
 |---------|-------------|
+| One wheel spins faster than the others, its speed in `/<ns>/wheel_vel` stays 0 | Its encoder isn't read. Front-left wheel: the cable is probably on SENSOR 1. Type `enc 1 4 5 -1`, then `reboot`, in the serial monitor. Other wheels: check the cable, then [calibration.md](calibration.md) step 1. |
 | The model in RViz moves differently from the real robot | Encoder sign or wiring: see [calibration.md](calibration.md) step 1. |
 | The robot drifts sideways on long straight runs | Unseen heading change (one side's wheels slip or grip differently). See calibration.md step 4; a gyro is the real fix. |
 | Shapes end slightly rotated | The robot turns a few % more or less than odometry reports. See calibration.md, *Turn rate*. |

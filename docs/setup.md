@@ -115,6 +115,10 @@ Hold `i`: all four wheels should turn forward. Hold `j`: the robot turns left (a
 it moves sideways. If one wheel turns the wrong way, or the model in RViz moves the wrong way, go to
 [calibration.md](calibration.md).
 
+**If the front-left wheel spins faster than the others**, its encoder is probably plugged into SENSOR 1 (both of our
+robots are wired like this). No rewiring needed: connect USB, open `pio device monitor --echo`, and type
+`enc 1 4 5 -1`, then `reboot`. The robot remembers it.
+
 Then put the robot on the floor and try the motion nodes:
 ```bash
 ros2 launch smorphi_motion motion.launch.py robot_ns:=real
