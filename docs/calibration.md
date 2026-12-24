@@ -97,6 +97,12 @@ example from how far the front and rear wheels end up from the tape. Then the ef
 `HALF_LX + HALF_LY` is (0.035 + 0.065) · θ_odom / θ_real. Ours turned about 3 % too far, which gives ≈ 0.097 m
 instead of 0.100 m. To apply it: `track 0.097`, then `reboot`.
 
+**Speed and acceleration limits.** The firmware limits every `cmd_vel`. Change them per robot over serial, then
+`reboot`: `speed <m/s>` (default 0.30, 0.05–0.40), `turn <rad/s>` (default 3.0, 0.2–4.0) and `accel <m/s^2>`
+(default 0.6, 0.1–5; slowing down may use twice this). Lower `accel` if wheels slip when starting. Stops, a lost agent
+and the 0.5 s timeout are never ramped. Below 0.7 rad/s (about 2 cm/s) a wheel can't turn steadily, so it moves in
+short bursts that give the right average speed.
+
 **Link.** `ros2 run smorphi_bringup link_check --ros-args -r __ns:=/real -p duration:=60` reports the odometry rate,
 gaps and message age. Add `-p probe:=true`, with the wheels lifted, to measure command latency and check the 0.5 s
 stop.

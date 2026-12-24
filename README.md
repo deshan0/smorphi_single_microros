@@ -121,7 +121,8 @@ absolute localisation. A gyro or an overhead camera are the planned next steps. 
 ## Safety
 
 - The motors stop 0.5 s after the last `cmd_vel`, and when the agent connection is lost.
-- Speed limits are applied in the firmware (10 rad/s per wheel, about 0.3 m/s) and in the motion nodes.
+- Speed limits are applied in the firmware and in the motion nodes. The firmware caps each robot at 0.30 m/s and
+  3 rad/s by default (10 rad/s per wheel) and limits acceleration; stops and timeouts act at once.
 - `/<ns>/stop` and `/stop_all` stop the robot and keep it stopped until released. They need a working Wi-Fi link, so
   they don't replace the power switch.
 - Goals and paths are cancelled, and not resumed, when odometry is lost for 0.5 s, when the pose jumps (robot

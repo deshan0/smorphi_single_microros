@@ -49,6 +49,9 @@ void settingsLoad() {
   robot.trim = nvs.getFloat("trim", 0.0f);
   robot.track = nvs.getFloat("track", HALF_LX + HALF_LY);
   loadString("ota", robot.ota_pass, sizeof(robot.ota_pass), "");
+  robot.speed = nvs.getFloat("speed", DEFAULT_SPEED);
+  robot.turn = nvs.getFloat("turn", DEFAULT_TURN);
+  robot.accel = nvs.getFloat("accel", DEFAULT_ACCEL);
   nvs.end();
 }
 
@@ -118,6 +121,7 @@ static void show() {
   warnPins(robot.enc_a, robot.enc_b);
   Serial.printf("counts %.1f\ntrim   %.4f\ntrack  %.4f\n", robot.counts, robot.trim, robot.track);
   Serial.printf("ota    %s\n", robot.ota_pass[0] ? "(set)" : "(off)");
+  Serial.printf("speed  %.2f\nturn   %.2f\naccel  %.2f\n", robot.speed, robot.turn, robot.accel);
 }
 
 void settingsHelp() {
@@ -133,6 +137,9 @@ void settingsHelp() {
       "  trim <value>             left/right drift correction, -0.05..0.05\n"
       "  track <metres>           effective half_lx + half_ly, 0.05..0.20\n"
       "  ota <password> | off     firmware update over Wi-Fi, password of 8 to 64 characters\n"
+      "  speed <m/s>              max linear speed, 0.05..0.40\n"
+      "  turn <rad/s>             max turn rate, 0.2..4.0\n"
+      "  accel <m/s^2>            acceleration limit, 0.1..5 (slowing down may use twice this)\n"
       "  factory                  forget all saved settings\n"
       "  reboot");
 }
@@ -194,6 +201,15 @@ bool settingsCommand(const char *line) {
     } else {
       ok = strlen(arg) >= 8 && strlen(arg) < sizeof(robot.ota_pass) && nvs.putString("ota", arg) > 0;
     }
+  } else if (!strcmp(cmd, "speed")) {
+    float v;
+    ok = sscanf(arg, "%f", &v) == 1 && v >= 0.05f && v <= 0.40f && nvs.putFloat("speed", v) > 0;
+  } else if (!strcmp(cmd, "turn")) {
+    float v;
+    ok = sscanf(arg, "%f", &v) == 1 && v >= 0.2f && v <= 4.0f && nvs.putFloat("turn", v) > 0;
+  } else if (!strcmp(cmd, "accel")) {
+    float v;
+    ok = sscanf(arg, "%f", &v) == 1 && v >= 0.1f && v <= 5.0f && nvs.putFloat("accel", v) > 0;
   } else if (!strcmp(cmd, "factory")) {
     ok = nvs.clear();
   } else {

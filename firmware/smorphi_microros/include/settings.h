@@ -15,6 +15,9 @@ struct RobotSettings {
   float trim;           // left/right drift correction: right wheels cover (1 + trim), left (1 - trim) times the distance
   float track;          // effective half_lx + half_ly in metres (turn-rate calibration)
   char ota_pass[65];    // password for updates over Wi-Fi, empty = off
+  float speed;          // max linear speed, m/s
+  float turn;           // max turn rate, rad/s
+  float accel;          // acceleration limit, m/s^2
 };
 
 extern RobotSettings robot;
