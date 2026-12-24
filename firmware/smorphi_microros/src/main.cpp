@@ -45,6 +45,7 @@ static float wheel_data[12];
 static char odom_frame[32], base_frame[32];
 static bool time_synced = false;
 static int ping_failures = 0;
+static uint32_t last_proof = 0;  // millis() of the last sign that the agent is alive (acked odom, command, ping)
 
 enum AgentState { WAITING_AGENT, AGENT_AVAILABLE, AGENT_CONNECTED, AGENT_DISCONNECTED };
 static AgentState agent_state = WAITING_AGENT;
@@ -52,10 +53,17 @@ static AgentState agent_state = WAITING_AGENT;
 static void cmdCallback(const void *msgin) {
   const geometry_msgs__msg__Twist *m = (const geometry_msgs__msg__Twist *)msgin;
   baseSetCommand((float)m->linear.x, (float)m->linear.y, (float)m->angular.z);
+  last_proof = millis();
 }
 
-static void stopCallback(const void *msgin) { baseSetStop(((const std_msgs__msg__Bool *)msgin)->data); }
-static void stopAllCallback(const void *msgin) { baseSetStopAll(((const std_msgs__msg__Bool *)msgin)->data); }
+static void stopCallback(const void *msgin) {
+  baseSetStop(((const std_msgs__msg__Bool *)msgin)->data);
+  last_proof = millis();
+}
+static void stopAllCallback(const void *msgin) {
+  baseSetStopAll(((const std_msgs__msg__Bool *)msgin)->data);
+  last_proof = millis();
+}
 
 static void setString(rosidl_runtime_c__String *s, const char *text) {
   s->data = (char *)text;
@@ -145,7 +153,8 @@ static void publishState() {
   odom_msg.twist.twist.linear.x = s.vx;
   odom_msg.twist.twist.linear.y = s.vy;
   odom_msg.twist.twist.angular.z = s.wz;
-  if (time_synced) IGNORE(rcl_publish(&odom_pub, &odom_msg, NULL));  // never send 1970 timestamps
+  // Never send 1970 timestamps. RCL_RET_OK on this reliable publisher means the agent acknowledged it.
+  if (time_synced && rcl_publish(&odom_pub, &odom_msg, NULL) == RCL_RET_OK) last_proof = millis();
 
   for (int w = 0; w < 4; w++) {
     wheel_data[w] = s.target[w];
@@ -259,6 +268,7 @@ void loop() {
         agent_state = AGENT_CONNECTED;
         baseSetEnabled(settingsPinsOk());
         last_check = last_pub = last_sync = now;
+        last_proof = millis();
         ping_failures = 0;
         Serial.printf("Agent connected: /%s/cmd_vel, /%s/odom, /%s/wheel_vel\n", robot.name, robot.name, robot.name);
       } else {
@@ -270,8 +280,15 @@ void loop() {
     case AGENT_CONNECTED:
       if (now - last_check > 500) {
         last_check = now;
-        // One lost ping is normal on Wi-Fi. Commands time out by themselves (CMD_TIMEOUT_MS).
-        ping_failures = rmw_uros_ping_agent(PING_TIMEOUT_MS, 1) == RMW_RET_OK ? 0 : ping_failures + 1;
+        // Odometry acks and commands already prove the agent is alive: no ping then (a ping blocks the loop).
+        if (millis() - last_proof < 500) {
+          ping_failures = 0;
+        } else {
+          // One lost ping is normal on Wi-Fi. Commands time out by themselves (CMD_TIMEOUT_MS).
+          bool ok = rmw_uros_ping_agent(PING_TIMEOUT_MS, 1) == RMW_RET_OK;
+          if (ok) last_proof = millis();
+          ping_failures = ok ? 0 : ping_failures + 1;
+        }
         if (ping_failures >= PING_FAILURES_MAX) {
           agent_state = AGENT_DISCONNECTED;
           break;
