@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>smorphi_bringup</name>
+  <version>0.1.0</version>
+  <description>Real-robot bringup for Smorphi Single over micro-ROS: agent, odom TF, robot model, RViz.</description>
+  <maintainer email="maintainer@example.com">smorphi_single_microros contributors</maintainer>
+  <license>Apache-2.0</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>xacro</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>smorphi_description</exec_depend>
+  <!-- micro_ros_agent is built from source (see docs/setup.md), so it is not declared here -->
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

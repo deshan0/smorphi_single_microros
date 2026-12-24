@@ -1,0 +1,18 @@
+// Base controller: runs as its own FreeRTOS task, independent of micro-ROS.
+// Every CONTROL_PERIOD_MS: read encoders -> odometry -> cmd_vel to wheel targets -> wheel PI -> motors.
+// Safety: motors stop if no command for CMD_TIMEOUT_MS or when disabled (agent lost).
+#pragma once
+#include <stdint.h>
+
+struct BaseState {
+  float x, y, theta;       // pose in odom frame (m, m, rad)
+  float vx, vy, wz;        // measured body velocity (m/s, m/s, rad/s)
+  float target[4];         // wheel targets (rad/s)
+  float measured[4];       // filtered wheel speeds (rad/s)
+  int pwm[4];              // motor output (-255..255)
+};
+
+bool baseBegin();                                  // motors, encoders, start task
+void baseSetCommand(float vx, float vy, float wz); // from cmd_vel; refreshes the timeout
+void baseSetEnabled(bool enabled);                 // false = stop and ignore commands
+void baseGetState(BaseState *out);

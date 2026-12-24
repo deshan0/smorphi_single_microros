@@ -1,0 +1,6 @@
+# 10-revolution test (tool command rN, PWM 60), then wheel turned back by hand to its mark.
+# counts/rev = (count after hand alignment - count before test) / 10
+wheel,count_before,count_after_motor,count_after_hand,counts_per_rev
+W2_FR,1247,12226,12170,1092.3
+W3_RR,712,11690,11646,1093.4
+# Result: COUNTS_PER_REV = 1093

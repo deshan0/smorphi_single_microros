@@ -1,0 +1,94 @@
+<?xml version="1.0"?>
+<!-- Smorphi Single. Dimensions measured on the robot (wheel centres 70 mm front-back, 130 mm left-right).
+     base_link: on the ground, centred between the wheels, x forward, y left.
+     prefix: frame name prefix, e.g. "real/" or "sim/" so both robots can be shown together. -->
+<robot name="smorphi" xmlns:xacro="http://www.ros.org/wiki/xacro">
+  <xacro:arg name="prefix" default=""/>
+  <xacro:arg name="sim" default="false"/>
+  <xacro:arg name="namespace" default="sim"/>
+  <xacro:property name="p" value="$(arg prefix)"/>
+
+  <xacro:property name="wheel_r" value="0.030"/>
+  <xacro:property name="wheel_w" value="0.025"/>
+  <xacro:property name="half_lx" value="0.035"/>
+  <xacro:property name="half_ly" value="0.065"/>
+  <xacro:property name="body_x" value="0.17"/>
+  <xacro:property name="body_y" value="0.17"/>
+  <xacro:property name="body_z" value="0.17"/>
+  <xacro:property name="body_bottom" value="0.04"/>
+  <xacro:property name="body_mass" value="1.2"/>  <!-- estimate, kg -->
+  <xacro:property name="wheel_mass" value="0.05"/>
+
+  <material name="body_grey"><color rgba="0.75 0.75 0.78 1"/></material>
+  <material name="front_orange"><color rgba="1.0 0.5 0.1 1"/></material>
+  <material name="wheel_black"><color rgba="0.1 0.1 0.1 1"/></material>
+
+  <link name="${p}base_link">
+    <visual>
+      <origin xyz="0 0 ${body_bottom + body_z/2}"/>
+      <geometry><box size="${body_x} ${body_y} ${body_z}"/></geometry>
+      <material name="body_grey"/>
+    </visual>
+    <!-- Front marker so heading is visible in RViz -->
+    <visual>
+      <origin xyz="${body_x/2} 0 ${body_bottom + body_z - 0.02}"/>
+      <geometry><box size="0.01 0.08 0.02"/></geometry>
+      <material name="front_orange"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 ${body_bottom + body_z/2}"/>
+      <geometry><box size="${body_x} ${body_y} ${body_z}"/></geometry>
+    </collision>
+    <!-- Ground contact: frictionless spheres at the wheel positions. Gazebo moves the robot with a planar
+         velocity command (holonomic, like ideal mecanum), so the contacts must not resist sliding. -->
+    <xacro:macro name="contact" params="x y">
+      <collision>
+        <origin xyz="${x} ${y} ${wheel_r}"/>
+        <geometry><sphere radius="${wheel_r}"/></geometry>
+      </collision>
+    </xacro:macro>
+    <xacro:contact x="${half_lx}"  y="${half_ly}"/>
+    <xacro:contact x="${half_lx}"  y="${-half_ly}"/>
+    <xacro:contact x="${-half_lx}" y="${-half_ly}"/>
+    <xacro:contact x="${-half_lx}" y="${half_ly}"/>
+    <inertial>
+      <origin xyz="0 0 ${body_bottom + body_z/2}"/>
+      <mass value="${body_mass}"/>
+      <inertia ixx="${body_mass*(body_y*body_y + body_z*body_z)/12}" ixy="0" ixz="0"
+               iyy="${body_mass*(body_x*body_x + body_z*body_z)/12}" iyz="0"
+               izz="${body_mass*(body_x*body_x + body_y*body_y)/12}"/>
+    </inertial>
+  </link>
+
+  <xacro:macro name="wheel" params="name x y">
+    <link name="${p}wheel_${name}">
+      <visual>
+        <origin rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${wheel_r}" length="${wheel_w}"/></geometry>
+        <material name="wheel_black"/>
+      </visual>
+      <inertial>
+        <mass value="${wheel_mass}"/>
+        <inertia ixx="${wheel_mass*(3*wheel_r*wheel_r + wheel_w*wheel_w)/12}" ixy="0" ixz="0"
+                 iyy="${wheel_mass*wheel_r*wheel_r/2}" iyz="0"
+                 izz="${wheel_mass*(3*wheel_r*wheel_r + wheel_w*wheel_w)/12}"/>
+      </inertial>
+    </link>
+    <!-- Fixed for now: the firmware does not publish wheel joint states. -->
+    <joint name="${p}wheel_${name}_joint" type="fixed">
+      <parent link="${p}base_link"/>
+      <child link="${p}wheel_${name}"/>
+      <origin xyz="${x} ${y} ${wheel_r}"/>
+    </joint>
+  </xacro:macro>
+
+  <xacro:wheel name="fl" x="${half_lx}"  y="${half_ly}"/>
+  <xacro:wheel name="fr" x="${half_lx}"  y="${-half_ly}"/>
+  <xacro:wheel name="rr" x="${-half_lx}" y="${-half_ly}"/>
+  <xacro:wheel name="rl" x="${-half_lx}" y="${half_ly}"/>
+
+  <xacro:if value="$(arg sim)">
+    <xacro:include filename="$(find smorphi_description)/urdf/smorphi.gazebo.xacro"/>
+    <xacro:smorphi_gazebo prefix="${p}" ns="$(arg namespace)"/>
+  </xacro:if>
+</robot>

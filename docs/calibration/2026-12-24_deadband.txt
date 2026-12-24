@@ -1,0 +1,9 @@
+# Smorphi Single V2.8, wheels lifted, 2026-12-24. Tool: firmware/tests/motor_calibration. Battery state not recorded.
+deadband,W1_FL,FWD,start=58,stop=24
+deadband,W2_FR,FWD,start=62,stop=22
+deadband,W3_RR,FWD,start=68,stop=24
+deadband,W4_RL,FWD,start=64,stop=24
+deadband,W1_FL,BWD,start=54,stop=24
+deadband,W2_FR,BWD,start=60,stop=24
+deadband,W3_RR,BWD,start=56,stop=26
+deadband,W4_RL,BWD,start=62,stop=24

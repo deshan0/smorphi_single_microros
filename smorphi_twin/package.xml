@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>smorphi_twin</name>
+  <version>0.1.0</version>
+  <description>Digital twin: the Gazebo Smorphi follows the real robot's odometry.</description>
+  <maintainer email="maintainer@example.com">smorphi_single_microros contributors</maintainer>
+  <license>Apache-2.0</license>
+
+  <exec_depend>rclpy</exec_depend>
+  <exec_depend>geometry_msgs</exec_depend>
+  <exec_depend>nav_msgs</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>rviz2</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>smorphi_bringup</exec_depend>
+  <exec_depend>smorphi_gazebo</exec_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

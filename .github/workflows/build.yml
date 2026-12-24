@@ -1,0 +1,57 @@
+name: build
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  firmware:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio
+            firmware/smorphi_microros/.pio/libdeps
+          key: pio-${{ hashFiles('firmware/**/platformio.ini') }}
+      - name: Install PlatformIO
+        run: pip install platformio
+      - name: Dummy secrets.h (template values)
+        run: cp firmware/smorphi_microros/include/secrets.h.example firmware/smorphi_microros/include/secrets.h
+      - name: Build micro-ROS firmware
+        run: pio run -d firmware/smorphi_microros
+      - name: Build calibration tool
+        run: pio run -d firmware/tests/motor_calibration
+
+  ros:
+    runs-on: ubuntu-22.04
+    container: ros:humble
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: src/smorphi_single_microros
+      - name: Install dependencies
+        run: |
+          apt-get update
+          rosdep update --rosdistro humble
+          rosdep install --from-paths src --ignore-src -y --rosdistro humble
+      - name: Build
+        run: |
+          source /opt/ros/humble/setup.bash
+          colcon build --event-handlers console_direct+
+      - name: Check Python files and launch descriptions
+        run: |
+          source /opt/ros/humble/setup.bash
+          source install/setup.bash
+          python3 -m compileall -q src
+          for f in src/smorphi_single_microros/*/launch/*.launch.py; do
+            python3 -c "import importlib.util as u, sys; s = u.spec_from_file_location('l', sys.argv[1]); m = u.module_from_spec(s); s.loader.exec_module(m); m.generate_launch_description()" "$f"
+            echo "ok: $f"
+          done

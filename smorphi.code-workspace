@@ -1,0 +1,11 @@
+{
+  "folders": [
+    { "name": "repo", "path": "." },
+    { "name": "firmware", "path": "firmware/smorphi_microros" }
+  ],
+  "settings": {
+    "files.exclude": {
+      "**/.pio": true
+    }
+  }
+}
