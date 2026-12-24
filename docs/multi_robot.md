@@ -56,6 +56,9 @@ Every topic starts with the robot's name, so your program always knows who is sp
 | `/stop_all` | the same for every robot |
 | `/fleet/status` | once per second: every robot's name, online or offline, position and speed |
 
+With newer firmware each robot also sends `/<name>/status` once per second, and `/fleet/status` adds its values
+(firmware, stop, motor errors, Wi-Fi signal, uptime, motors) and shows its warnings (e.g. `stopped`).
+
 TF: `world` → `smorphi1/odom` → `smorphi1/base_link`, so one lookup gives the position of one robot relative to another.
 
 ```bash
@@ -88,9 +91,30 @@ PC for the transfer, so the PC's firewall must allow incoming TCP connections fr
 - A new firmware that crashes or can't join Wi-Fi can't be repaired over Wi-Fi: connect USB and run
   `pio run -t upload` (hold **BOOT**, then press **EN**). Saved settings are kept.
 
+## Use an external position source
+
+An overhead camera, LiDAR localisation or similar can replace the fixed start poses. Start with
+```bash
+ros2 launch smorphi_bringup fleet.launch.py world_tf:=false
+```
+(or set `smorphi1: {external: true}` in `fleet.yaml` for single robots) and let your node publish the TF
+`world` → `<name>/odom` on `/tf`. Not `world` → `<name>/base_link`: that frame already has a parent. So from the
+measured pose: `world→odom = world→base_link × inverse(odom→base_link)`, both taken at the same time.
+
+Goals and paths sent in `world` use the newest transform on every control step, so corrections work during the drive.
+
+- If your node stops, the robot drives on with the last transform and its wheel odometry. No warning.
+- A correction that moves the target by more than `max_correction` (0.5 m) or `max_correction_yaw` (45°) at once
+  cancels the goal or path. Both are parameters of `goto_point` and `path_follower`.
+- Corrections are applied without smoothing: filter a noisy source first.
+- Goals in the robot's own frames (`<name>/odom`, `<name>/base_link`) are not corrected. That includes the shapes
+  of `shape_publisher`.
+- A goal in another moving frame (e.g. `smorphi2/base_link`) keeps following it until reached.
+- Before your node has published, goals in `world` are refused.
+
 ## Limits
 
 - **The robots don't see each other.** There is no collision avoidance: plan paths that keep them apart.
 - Positions in `world` are only as good as the start poses plus wheel odometry, and the error grows while driving.
-  Robots that must work close together need an external position source, for example an overhead camera with markers.
+  Robots that must work close together need an external position source (see above).
 - If a robot restarts, its odometry starts at zero again. Put it back on its start mark.

@@ -62,6 +62,8 @@ Full instructions: [docs/setup.md](docs/setup.md).
    ```
 
 Several robots? Each one gets its own name, and one command starts them all: [docs/multi_robot.md](docs/multi_robot.md).
+An overhead camera or LiDAR localisation can correct the positions, also during a drive:
+[external position source](docs/multi_robot.md#use-an-external-position-source).
 
 No robot? Run the simulation: `ros2 launch smorphi_gazebo sim.launch.py`.
 
@@ -108,7 +110,8 @@ W3 rear-right, W4 rear-left.
 | Shapes (square, circle, figure-8) | odometry tracking error ≤ 2.3 cm max; the real robot returns close to the start, slightly rotated |
 
 Odometry comes from the wheels only. Slip, and heading errors in particular, add up over time, and there is no
-absolute localisation. A gyro or an overhead camera are the planned next steps. How to measure your own robot:
+absolute localisation built in; you can [add your own](docs/multi_robot.md#use-an-external-position-source). A gyro or an
+overhead camera are the planned next steps. How to measure your own robot:
 [docs/calibration.md](docs/calibration.md).
 
 ## Documentation
@@ -126,7 +129,8 @@ absolute localisation. A gyro or an overhead camera are the planned next steps. 
 - `/<ns>/stop` and `/stop_all` stop the robot and keep it stopped until released. They need a working Wi-Fi link, so
   they don't replace the power switch.
 - Goals and paths are cancelled, and not resumed, when odometry is lost for 0.5 s, when the pose jumps (robot
-  restarted), or when something else publishes on `cmd_vel`. Pressing `k` in teleop therefore ends a running goal.
+  restarted), when an external position source makes a large jump, or when something else publishes on `cmd_vel`.
+  Pressing `k` in teleop therefore ends a running goal.
 - Run first tests with the wheels off the ground.
 
 ## Licence

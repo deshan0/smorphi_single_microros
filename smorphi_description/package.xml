@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>smorphi_description</name>
-  <version>0.1.1</version>
+  <version>0.2.0</version>
   <description>URDF/Xacro model of the Smorphi Single robot (community project, not affiliated with Wefaa Robotics).</description>
   <maintainer email="maintainer@example.com">smorphi_single_microros contributors</maintainer>
   <license>Apache-2.0</license>

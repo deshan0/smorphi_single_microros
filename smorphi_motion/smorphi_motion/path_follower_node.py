@@ -9,6 +9,7 @@ Position: drive at `cruise` speed toward a carrot point `lookahead` metres ahead
 slowing down by the remaining distance *along the path* (closed shapes end where they start),
 then stop on the last pose with a P-controller.
 Heading: follows the orientation stored in each path pose (shape_publisher sets fixed or tangent).
+A path outside the robot's odom frame (e.g. world) follows later corrections of that transform.
 At the end it logs the cross-track error (max and RMS) for evaluation.
 A new goal_pose cancels the path. Lost odometry, another cmd_vel publisher and stop requests cancel it too,
 see motion_node.py.
@@ -17,10 +18,7 @@ import math
 
 from geometry_msgs.msg import PoseStamped, Twist
 from nav_msgs.msg import Path
-from rclpy.duration import Duration
-from rclpy.time import Time
 from std_msgs.msg import Bool
-from tf2_ros import Buffer, TransformListener
 
 from .common import clamp, clamp_norm, transform_2d, wrap, world_to_body, yaw_of
 from .motion_node import MotionNode, number, run
@@ -53,9 +51,8 @@ class PathFollower(MotionNode):
         goal_topic = p('goal_topic', 'goal_pose').value
         rate = num('rate', 20.0)
 
-        self.tf_buffer = Buffer()
-        self.tf_listener = TransformListener(self.tf_buffer, self)
         self.path = None   # list of (x, y, yaw) in odom frame
+        self.sent_path = []   # the same in the frame it was sent in
         self.arc = []      # cumulative path length at each pose
         self.idx = 0
         self.errors = []
@@ -82,31 +79,29 @@ class PathFollower(MotionNode):
             return
         if not self.can_start():
             return
-        odom_frame = self.odom.header.frame_id
-        tf = None
-        if msg.header.frame_id and msg.header.frame_id != odom_frame:
-            try:
-                tf = self.tf_buffer.lookup_transform(odom_frame, msg.header.frame_id, Time(),
-                                                     timeout=Duration(seconds=0.5))
-            except Exception as e:  # noqa: BLE001
-                self.get_logger().error(f'Cannot transform path from {msg.header.frame_id} to {odom_frame}: {e}')
-                return
-        pts = []
-        for ps in msg.poses:
-            x, y, yaw = ps.pose.position.x, ps.pose.position.y, yaw_of(ps.pose.orientation)
-            if tf is not None:
-                x, y, yaw = transform_2d(tf, x, y, yaw)
-            pts.append((x, y, yaw))
-        self.arc = [0.0]
+        frame = self.task_frame(msg.header.frame_id, 'path')
+        if frame is None:
+            return
+        self.tf, self.source = frame
+        self.sent_path = [(ps.pose.position.x, ps.pose.position.y, yaw_of(ps.pose.orientation)) for ps in msg.poses]
+        pts = self.to_odom(self.sent_path)
+        self.arc = [0.0]     # a later correction moves the path rigidly: the lengths stay
         for a, b in zip(pts, pts[1:]):
             self.arc.append(self.arc[-1] + math.hypot(b[0] - a[0], b[1] - a[1]))
         self.path, self.idx, self.errors = pts, 0, []
         self.started()
         length = self.arc[-1]
-        self.get_logger().info(f'Following path: {len(pts)} poses, {length:.2f} m, in {odom_frame}')
+        self.get_logger().info(f'Following path: {len(pts)} poses, {length:.2f} m, in {self.odom.header.frame_id}')
+
+    def to_odom(self, pts):
+        return pts if self.tf is None else [transform_2d(self.tf, *p) for p in pts]
 
     def tick(self):
         if self.path is None or not self.odom_ok():
+            return
+        if self.correct(self.sent_path[self.idx]):   # judged where the robot is on the path
+            self.path = self.to_odom(self.sent_path)
+        if self.path is None:   # correction too large
             return
         pose = self.odom.pose.pose
         x, y, yaw = pose.position.x, pose.position.y, yaw_of(pose.orientation)

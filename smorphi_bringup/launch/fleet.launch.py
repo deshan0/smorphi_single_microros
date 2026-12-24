@@ -3,6 +3,7 @@
     ros2 launch smorphi_bringup fleet.launch.py                                 # robots from config/fleet.yaml
     ros2 launch smorphi_bringup fleet.launch.py config:=/path/to/my_fleet.yaml
     ros2 launch smorphi_bringup fleet.launch.py robots:=smorphi1,smorphi3       # only these
+    ros2 launch smorphi_bringup fleet.launch.py world_tf:=false                 # a camera etc. gives the positions
 
 Per robot: /<name>/cmd_vel, odom, wheel_vel, stop, goal_pose, path and TF world -> <name>/odom -> <name>/base_link.
 For all:   /stop_all (std_msgs/Bool) and /fleet/status (diagnostic_msgs/DiagnosticArray, who is online and where).
@@ -69,11 +70,12 @@ def setup(context):
     for name in names:
         pose = poses.get(name) or {}
         actions.append(include(share, 'real.launch.py', {'namespace': name, 'agent': 'false', 'rviz': 'false'}))
-        actions.append(Node(
-            package='tf2_ros', executable='static_transform_publisher', name=f'world_to_{name}',
-            arguments=['--x', str(pose.get('x', 0.0)), '--y', str(pose.get('y', 0.0)),
-                       '--yaw', str(math.radians(pose.get('yaw', 0.0))),
-                       '--frame-id', 'world', '--child-frame-id', f'{name}/odom']))
+        if arg('world_tf').lower() == 'true' and not pose.get('external'):   # else an external node publishes it
+            actions.append(Node(
+                package='tf2_ros', executable='static_transform_publisher', name=f'world_to_{name}',
+                arguments=['--x', str(pose.get('x', 0.0)), '--y', str(pose.get('y', 0.0)),
+                           '--yaw', str(math.radians(pose.get('yaw', 0.0))),
+                           '--frame-id', 'world', '--child-frame-id', f'{name}/odom']))
         if arg('motion') == 'true':
             actions.append(include(motion_share, 'motion.launch.py', {'robot_ns': name}))
     actions.append(Node(package='smorphi_bringup', executable='fleet_status', output='screen',
@@ -89,6 +91,8 @@ def generate_launch_description():
             get_package_share_directory('smorphi_bringup'), 'config', 'fleet.yaml'),
             description='Robot names and start poses'),
         DeclareLaunchArgument('robots', default_value='', description='Comma-separated names; empty = all in config'),
+        DeclareLaunchArgument('world_tf', default_value='true',
+                              description='Publish world -> <robot>/odom from the start poses; false = external source'),
         DeclareLaunchArgument('motion', default_value='true', description='Start goto_point and path_follower per robot'),
         DeclareLaunchArgument('agent', default_value='true', description='Start the micro-ROS agent'),
         DeclareLaunchArgument('agent_port', default_value='8888', description='Agent UDP port, the same for all robots'),
