@@ -5,6 +5,7 @@ Subscribes  <goal_topic> (geometry_msgs/PoseStamped, default goal_pose -> /<ns>/
 Publishes   cmd_vel      (geometry_msgs/Twist, relative -> /<ns>/cmd_vel), only while a goal is active
             goal_reached (std_msgs/Bool) once per goal
 
+A goal outside the robot's odom frame (e.g. world) follows later corrections of that transform.
 Run in the robot's namespace:  ros2 run smorphi_motion goto_point --ros-args -r __ns:=/sim
 A new path cancels the goal (so goto_point and path_follower never fight over cmd_vel).
 Lost odometry, another cmd_vel publisher and stop requests cancel it too, see motion_node.py.
@@ -13,10 +14,7 @@ import math
 
 from geometry_msgs.msg import PoseStamped, Twist
 from nav_msgs.msg import Path
-from rclpy.duration import Duration
-from rclpy.time import Time
 from std_msgs.msg import Bool
-from tf2_ros import Buffer, TransformListener
 
 from .common import clamp, clamp_norm, transform_2d, wrap, world_to_body, yaw_of
 from .motion_node import MotionNode, number, run
@@ -42,9 +40,8 @@ class GotoPoint(MotionNode):
         path_topic = p('path_topic', 'path').value
         rate = num('rate', 20.0)
 
-        self.tf_buffer = Buffer()
-        self.tf_listener = TransformListener(self.tf_buffer, self)
         self.goal = None          # (x, y, yaw) in the odom frame
+        self.sent_goal = None     # the same in the frame it was sent in
         self.done_pub = self.create_publisher(Bool, 'goal_reached', 10)
         self.create_subscription(PoseStamped, goal_topic, self.on_goal, 10)
         self.create_subscription(Path, path_topic, self.on_path, 10)
@@ -64,23 +61,24 @@ class GotoPoint(MotionNode):
     def on_goal(self, msg):
         if not self.can_start():
             return
-        odom_frame = self.odom.header.frame_id
-        x, y = msg.pose.position.x, msg.pose.position.y
-        yaw = yaw_of(msg.pose.orientation)
-        if msg.header.frame_id and msg.header.frame_id != odom_frame:
-            try:
-                tf = self.tf_buffer.lookup_transform(odom_frame, msg.header.frame_id, Time(),
-                                                     timeout=Duration(seconds=0.5))
-            except Exception as e:  # noqa: BLE001
-                self.get_logger().error(f'Cannot transform goal from {msg.header.frame_id} to {odom_frame}: {e}')
-                return
-            x, y, yaw = transform_2d(tf, x, y, yaw)
-        self.goal = (x, y, yaw)
+        frame = self.task_frame(msg.header.frame_id, 'goal')
+        if frame is None:
+            return
+        tf, self.source = frame
+        self.tf = tf
+        self.sent_goal = (msg.pose.position.x, msg.pose.position.y, yaw_of(msg.pose.orientation))
+        self.goal = self.sent_goal if tf is None else transform_2d(tf, *self.sent_goal)
         self.started()
-        self.get_logger().info(f'New goal in {odom_frame}: x={x:.3f} y={y:.3f} yaw={math.degrees(yaw):.1f} deg')
+        x, y, yaw = self.goal
+        self.get_logger().info(f'New goal in {self.odom.header.frame_id}: x={x:.3f} y={y:.3f} '
+                               f'yaw={math.degrees(yaw):.1f} deg')
 
     def tick(self):
         if self.goal is None or not self.odom_ok():
+            return
+        if self.correct(self.sent_goal):
+            self.goal = transform_2d(self.tf, *self.sent_goal)
+        if self.goal is None:   # correction too large
             return
         pose = self.odom.pose.pose
         x, y, yaw = pose.position.x, pose.position.y, yaw_of(pose.orientation)
