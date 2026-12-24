@@ -226,6 +226,7 @@ void setup() {
   Serial.begin(115200);
   settingsLoad();
   Serial.printf("\nSmorphi micro-ROS firmware, robot '%s' (type 'help' for settings)\n", robot.name);
+  if (!settingsPinsOk()) Serial.println("WARNING: an encoder pin is used twice, the motors stay off (see 'show')");
 
   while (!motors_ok || !baseBegin()) {
     Serial.println("ERROR: motor shield (PCA9685 @ 0x60) not found, retrying");
@@ -249,14 +250,14 @@ void loop() {
     case WAITING_AGENT:
       if (wifiReady() && now - last_check > 500) {
         last_check = now;
-        if (rmw_uros_ping_agent(100, 1) == RMW_RET_OK) agent_state = AGENT_AVAILABLE;
+        if (rmw_uros_ping_agent(PING_TIMEOUT_MS, 1) == RMW_RET_OK) agent_state = AGENT_AVAILABLE;
       }
       break;
 
     case AGENT_AVAILABLE:
       if (createEntities()) {
         agent_state = AGENT_CONNECTED;
-        baseSetEnabled(true);
+        baseSetEnabled(settingsPinsOk());
         last_check = last_pub = last_sync = now;
         ping_failures = 0;
         Serial.printf("Agent connected: /%s/cmd_vel, /%s/odom, /%s/wheel_vel\n", robot.name, robot.name, robot.name);
@@ -270,7 +271,7 @@ void loop() {
       if (now - last_check > 500) {
         last_check = now;
         // One lost ping is normal on Wi-Fi. Commands time out by themselves (CMD_TIMEOUT_MS).
-        ping_failures = rmw_uros_ping_agent(100, 1) == RMW_RET_OK ? 0 : ping_failures + 1;
+        ping_failures = rmw_uros_ping_agent(PING_TIMEOUT_MS, 1) == RMW_RET_OK ? 0 : ping_failures + 1;
         if (ping_failures >= PING_FAILURES_MAX) {
           agent_state = AGENT_DISCONNECTED;
           break;

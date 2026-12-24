@@ -41,6 +41,7 @@ static const int MOTOR_PORT[4] = {1, 2, 3, 4};   // Adafruit Motor Shield V2 (PC
 #define CONTROL_WATCHDOG_S 2         // restart if the control task hangs this long
 #define PUBLISH_TIMEOUT_MS 10        // longest wait for an odometry acknowledgement
 #define PING_FAILURES_MAX  3         // failed agent pings (one per 0.5 s) before reconnecting
+#define PING_TIMEOUT_MS    300       // agent ping wait; a ping blocks the loop, so keep below the 500 ms odometry timeout
 #define WHEEL_KP           8.0f      // PWM per (rad/s) of speed error
 #define WHEEL_KI           40.0f     // PWM per rad of accumulated error
 #define WHEEL_I_LIMIT      60.0f     // max integral contribution, PWM

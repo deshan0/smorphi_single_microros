@@ -19,6 +19,8 @@ struct RobotSettings {
 extern RobotSettings robot;
 
 void settingsLoad();
+// False if an encoder pin is used twice. The motors stay off then, so a wheel never runs without feedback.
+bool settingsPinsOk();
 // Runs one serial command line. Returns false if it is not a settings command.
 bool settingsCommand(const char *line);
 void settingsHelp();

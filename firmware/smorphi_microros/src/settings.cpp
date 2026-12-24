@@ -65,12 +65,55 @@ static bool validEncoderPin(int p) {  // broken-out pins with pull-ups; 21/22 ar
   return false;
 }
 
+// Finds a pin used twice among the 8 encoder pins (a = wheels 1-4, then b = wheels 1-4).
+static bool pinClash(const int *a, const int *b, int *pin, int *wheel, int *other) {
+  int p[8];
+  for (int i = 0; i < 4; i++) {
+    p[i] = a[i];
+    p[i + 4] = b[i];
+  }
+  for (int i = 0; i < 8; i++)
+    for (int j = i + 1; j < 8; j++)
+      if (p[i] == p[j]) {
+        *pin = p[i];
+        *wheel = i % 4 + 1;
+        *other = j % 4 + 1;
+        return true;
+      }
+  return false;
+}
+
+bool settingsPinsOk() {
+  int pin, wheel, other;
+  return !pinClash(robot.enc_a, robot.enc_b, &pin, &wheel, &other);
+}
+
+// Prints a warning if pins clash. Returns true if they do.
+static bool warnPins(const int *a, const int *b) {
+  int pin, wheel, other;
+  if (!pinClash(a, b, &pin, &wheel, &other)) return false;
+  Serial.printf("WARNING: pin %d is also used by wheel %d, the motors stay off until this is fixed\n", pin, other);
+  return true;
+}
+
+// Pins each wheel gets at the next boot: the saved value, else the config default. Call with nvs open.
+static void savedPins(int *a, int *b) {
+  for (int w = 0; w < 4; w++) {
+    int8_t e[3] = {(int8_t)ENC_A[w], (int8_t)ENC_B[w], (int8_t)ENC_SIGN[w]};
+    char key[5] = {'e', 'n', 'c', (char)('1' + w), 0};
+    if (nvs.isKey(key)) nvs.getBytes(key, e, 3);
+    a[w] = e[0];
+    b[w] = e[1];
+  }
+}
+
 static void show() {
   Serial.printf("name   %s\nssid   %s\npass   %s\nagent  %u.%u.%u.%u %u\n", robot.name, robot.ssid,
                 robot.pass[0] ? "(set)" : "(empty)", robot.agent_ip[0], robot.agent_ip[1], robot.agent_ip[2],
                 robot.agent_ip[3], robot.agent_port);
   for (int w = 0; w < 4; w++)
     Serial.printf("enc %d  %d %d %+d\n", w + 1, robot.enc_a[w], robot.enc_b[w], robot.enc_sign[w]);
+  warnPins(robot.enc_a, robot.enc_b);
   Serial.printf("counts %.1f\ntrim   %.4f\ntrack  %.4f\n", robot.counts, robot.trim, robot.track);
 }
 
@@ -126,6 +169,11 @@ bool settingsCommand(const char *line) {
       int8_t e[3] = {(int8_t)a, (int8_t)b, (int8_t)s};
       char key[5] = {'e', 'n', 'c', (char)('0' + w), 0};
       ok = nvs.putBytes(key, e, 3) == 3;
+      if (ok) {  // check the saved pins, not the boot-time ones: a swap is two commands
+        int sa[4], sb[4];
+        savedPins(sa, sb);
+        warnPins(sa, sb);
+      }
     }
   } else if (!strcmp(cmd, "counts")) {
     float v;

@@ -40,7 +40,7 @@ Wheel order everywhere: **W1 front-left, W2 front-right, W3 rear-right, W4 rear-
 1. Run `e`, then turn each wheel by hand in its **forward** direction (the direction that would drive the robot
    forward). Only that wheel's count should change, and it should **increase**.
    - Another wheel's count changes: the encoder cables are swapped. Swap the cables, or save this robot's pins:
-     `enc <wheel 1-4> <A> <B> <sign>`, then `reboot`.
+     `enc <wheel 1-4> <A> <B> <sign>`, then `reboot`. If `enc` warns that a pin is used twice, the motors stay off until it is fixed.
    - The count decreases: flip that wheel's sign (the last number of the `enc` command).
    - Nothing changes: check the cable. `show` lists the pins in use. The default is Wefaa's
      wiring, with the front-left encoder on UART2 (GPIO 16/17). If yours is on SENSOR 1 (GPIO 4/5): `enc 1 4 5 -1`.
