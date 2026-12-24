@@ -1,7 +1,7 @@
 # Smorphi Single with ROS 2 (micro-ROS)
 
 Drive one or several **Smorphi Single** mecanum robots from **ROS 2 Humble** over **Wi-Fi**. There is no Raspberry Pi on
-the robot: its ESP32 runs this firmware and talks to your PC through [micro-ROS](https://micro.ros.org).
+the robot: its ESP32 runs this firmware and talks to your PC through [micro-ROS](https://micro.vulcanexus.org/).
 
 ![Figure-8 in simulation: Gazebo (left) and RViz (right, orange = planned path, blue = driven path)](docs/media/sim_figure8.gif)
 
