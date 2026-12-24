@@ -1,9 +1,12 @@
 // Smorphi Single micro-ROS firmware.
 //   sub  /<ns>/cmd_vel    geometry_msgs/Twist            (best effort; works with reliable publishers too)
+//   sub  /<ns>/stop       std_msgs/Bool                  latched stop for this robot (true = stop, false = release)
+//   sub  /stop_all        std_msgs/Bool                  the same for every robot
 //   pub  /<ns>/odom       nav_msgs/Odometry              (reliable: ~700 bytes > 512-byte UDP MTU needs fragmentation)
 //   pub  /<ns>/wheel_vel  std_msgs/Float32MultiArray     (best effort) [target x4, measured x4, pwm x4], wheel order FL FR RR RL
 // Motor control runs in its own task (base_controller.cpp); this file only does micro-ROS.
-// Connection state machine: wait for agent -> create entities -> run -> on loss destroy and wait again.
+// <ns> is the robot name, set per robot over USB serial (settings.h).
+// Connection state machine: wait for Wi-Fi and agent -> create entities -> run -> on loss destroy and wait again.
 #include <Arduino.h>
 #include <micro_ros_platformio.h>
 #include <rcl/rcl.h>
@@ -12,20 +15,24 @@
 #include <rmw_microros/rmw_microros.h>
 #include <geometry_msgs/msg/twist.h>
 #include <nav_msgs/msg/odometry.h>
+#include <std_msgs/msg/bool.h>
 #include <std_msgs/msg/float32_multi_array.h>
 #include <string.h>
+#include <esp_mac.h>
 
 #include "base_controller.h"
 #include "config.h"
-#include "secrets.h"
+#include "motors.h"
+#include "settings.h"
 
 #define RCCHECK(fn) { if ((fn) != RCL_RET_OK) return false; }
 #define IGNORE(fn)  { if ((fn) != RCL_RET_OK) {} }
 
 static rclc_support_t support;
+static rcl_init_options_t init_options;
 static rcl_allocator_t allocator;
 static rcl_node_t node;
-static rcl_subscription_t cmd_sub;
+static rcl_subscription_t cmd_sub, stop_sub, stop_all_sub;
 static rcl_publisher_t odom_pub;
 static rcl_publisher_t wheel_pub;
 static rclc_executor_t executor;
@@ -33,7 +40,11 @@ static rclc_executor_t executor;
 static geometry_msgs__msg__Twist cmd_msg;
 static nav_msgs__msg__Odometry odom_msg;
 static std_msgs__msg__Float32MultiArray wheel_msg;
+static std_msgs__msg__Bool stop_msg, stop_all_msg;
 static float wheel_data[12];
+static char odom_frame[32], base_frame[32];
+static bool time_synced = false;
+static int ping_failures = 0;
 
 enum AgentState { WAITING_AGENT, AGENT_AVAILABLE, AGENT_CONNECTED, AGENT_DISCONNECTED };
 static AgentState agent_state = WAITING_AGENT;
@@ -43,6 +54,9 @@ static void cmdCallback(const void *msgin) {
   baseSetCommand((float)m->linear.x, (float)m->linear.y, (float)m->angular.z);
 }
 
+static void stopCallback(const void *msgin) { baseSetStop(((const std_msgs__msg__Bool *)msgin)->data); }
+static void stopAllCallback(const void *msgin) { baseSetStopAll(((const std_msgs__msg__Bool *)msgin)->data); }
+
 static void setString(rosidl_runtime_c__String *s, const char *text) {
   s->data = (char *)text;
   s->size = strlen(text);
@@ -51,8 +65,10 @@ static void setString(rosidl_runtime_c__String *s, const char *text) {
 
 static void initMessages() {
   memset(&odom_msg, 0, sizeof(odom_msg));
-  setString(&odom_msg.header.frame_id, ODOM_FRAME_ID);
-  setString(&odom_msg.child_frame_id, BASE_FRAME_ID);
+  snprintf(odom_frame, sizeof(odom_frame), "%s/odom", robot.name);
+  snprintf(base_frame, sizeof(base_frame), "%s/base_link", robot.name);
+  setString(&odom_msg.header.frame_id, odom_frame);
+  setString(&odom_msg.child_frame_id, base_frame);
   // Diagonal covariances: x, y, (z, roll, pitch unused -> large), yaw.
   const double pose_cov[6] = {0.01, 0.01, 1e6, 1e6, 1e6, 0.05};
   const double twist_cov[6] = {0.01, 0.01, 1e6, 1e6, 1e6, 0.05};
@@ -67,20 +83,37 @@ static void initMessages() {
   wheel_msg.data.capacity = 12;
 }
 
+// The agent tells robots apart by this key, so it must differ per robot: use the chip's unique MAC address.
+static uint32_t clientKey() {
+  uint8_t mac[6];
+  esp_efuse_mac_get_default(mac);
+  return ((uint32_t)mac[2] << 24) | ((uint32_t)mac[3] << 16) | ((uint32_t)mac[4] << 8) | mac[5];
+}
+
 static bool createEntities() {
   allocator = rcl_get_default_allocator();
-  RCCHECK(rclc_support_init(&support, 0, NULL, &allocator));
-  RCCHECK(rclc_node_init_default(&node, "smorphi", ROBOT_NAMESPACE, &support));
+  init_options = rcl_get_zero_initialized_init_options();
+  RCCHECK(rcl_init_options_init(&init_options, allocator));
+  RCCHECK(rmw_uros_options_set_client_key(clientKey(), rcl_init_options_get_rmw_init_options(&init_options)));
+  RCCHECK(rclc_support_init_with_options(&support, 0, NULL, &init_options, &allocator));
+  RCCHECK(rclc_node_init_default(&node, "smorphi", robot.name, &support));
   RCCHECK(rclc_subscription_init_best_effort(&cmd_sub, &node,
                                              ROSIDL_GET_MSG_TYPE_SUPPORT(geometry_msgs, msg, Twist), "cmd_vel"));
+  RCCHECK(rclc_subscription_init_default(&stop_sub, &node, ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Bool), "stop"));
+  RCCHECK(rclc_subscription_init_default(&stop_all_sub, &node, ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Bool),
+                                         "/stop_all"));
   RCCHECK(rclc_publisher_init_default(&odom_pub, &node,
                                       ROSIDL_GET_MSG_TYPE_SUPPORT(nav_msgs, msg, Odometry), "odom"));
+  // Default is to wait up to 1 s for the agent's acknowledgement. Losing an odometry message is better than that.
+  RCCHECK(rmw_uros_set_publisher_session_timeout(rcl_publisher_get_rmw_handle(&odom_pub), PUBLISH_TIMEOUT_MS));
   RCCHECK(rclc_publisher_init_best_effort(&wheel_pub, &node,
                                           ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Float32MultiArray), "wheel_vel"));
   executor = rclc_executor_get_zero_initialized_executor();
-  RCCHECK(rclc_executor_init(&executor, &support.context, 1, &allocator));
+  RCCHECK(rclc_executor_init(&executor, &support.context, 3, &allocator));
   RCCHECK(rclc_executor_add_subscription(&executor, &cmd_sub, &cmd_msg, &cmdCallback, ON_NEW_DATA));
-  rmw_uros_sync_session(1000);  // timestamps in ROS time
+  RCCHECK(rclc_executor_add_subscription(&executor, &stop_sub, &stop_msg, &stopCallback, ON_NEW_DATA));
+  RCCHECK(rclc_executor_add_subscription(&executor, &stop_all_sub, &stop_all_msg, &stopAllCallback, ON_NEW_DATA));
+  time_synced = rmw_uros_sync_session(1000) == RMW_RET_OK;  // timestamps in ROS time
   return true;
 }
 
@@ -90,9 +123,12 @@ static void destroyEntities() {
   IGNORE(rcl_publisher_fini(&odom_pub, &node));
   IGNORE(rcl_publisher_fini(&wheel_pub, &node));
   IGNORE(rcl_subscription_fini(&cmd_sub, &node));
+  IGNORE(rcl_subscription_fini(&stop_sub, &node));
+  IGNORE(rcl_subscription_fini(&stop_all_sub, &node));
   IGNORE(rclc_executor_fini(&executor));
   IGNORE(rcl_node_fini(&node));
   IGNORE(rclc_support_fini(&support));
+  IGNORE(rcl_init_options_fini(&init_options));
 }
 
 static void publishState() {
@@ -109,7 +145,7 @@ static void publishState() {
   odom_msg.twist.twist.linear.x = s.vx;
   odom_msg.twist.twist.linear.y = s.vy;
   odom_msg.twist.twist.angular.z = s.wz;
-  IGNORE(rcl_publish(&odom_pub, &odom_msg, NULL));
+  if (time_synced) IGNORE(rcl_publish(&odom_pub, &odom_msg, NULL));  // never send 1970 timestamps
 
   for (int w = 0; w < 4; w++) {
     wheel_data[w] = s.target[w];
@@ -119,31 +155,99 @@ static void publishState() {
   IGNORE(rcl_publish(&wheel_pub, &wheel_msg, NULL));
 }
 
-void setup() {
-  Serial.begin(115200);
-  delay(300);
-  Serial.println("Smorphi micro-ROS firmware starting");
+// ---------------- Wi-Fi ----------------
+static void wifiConnect() {
+  WiFi.disconnect();
+  WiFi.begin(robot.ssid, robot.pass);
+  WiFi.setSleep(false);  // power saving delays incoming cmd_vel
+}
 
-  if (!baseBegin()) {
-    Serial.println("ERROR: motor shield (PCA9685 @ 0x60) not found");
-    while (true) delay(1000);
+static void networkBegin() {
+  WiFi.persistent(false);
+  WiFi.mode(WIFI_STA);
+  WiFi.setHostname(robot.name);
+  static struct micro_ros_agent_locator locator;
+  locator.address = IPAddress(robot.agent_ip[0], robot.agent_ip[1], robot.agent_ip[2], robot.agent_ip[3]);
+  locator.port = robot.agent_port;
+  rmw_uros_set_custom_transport(false, &locator, platformio_transport_open, platformio_transport_close,
+                                platformio_transport_write, platformio_transport_read);
+  if (robot.ssid[0])
+    wifiConnect();
+  else
+    Serial.println("No Wi-Fi configured: use 'ssid', 'pass' and 'agent', then 'reboot' (see 'help')");
+}
+
+static bool wifiReady() {
+  static bool was_up = false;
+  static uint32_t last_try = 0;
+  bool up = WiFi.status() == WL_CONNECTED;
+  if (up && !was_up)
+    Serial.printf("Wi-Fi connected (%s), waiting for micro-ROS agent...\n", WiFi.localIP().toString().c_str());
+  if (up) {
+    last_try = millis();
+  } else if (robot.ssid[0] && millis() - last_try > 15000) {
+    last_try = millis();
+    Serial.printf("Wi-Fi '%s' not connected, trying again...\n", robot.ssid);
+    wifiConnect();
   }
+  was_up = up;
+  return up;
+}
 
-  IPAddress agent_ip(AGENT_IP);
-  char ssid[] = WIFI_SSID;
-  char psk[] = WIFI_PASSWORD;
-  set_microros_wifi_transports(ssid, psk, agent_ip, AGENT_PORT);
+// ---------------- Serial console ----------------
+static void serialConsole() {
+  static char line[128];
+  static size_t n = 0;
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c != '\n' && c != '\r') {
+      if (n < sizeof(line) - 1) line[n++] = c;
+      continue;
+    }
+    line[n] = 0;
+    if (n > 0 && !settingsCommand(line)) Serial.println("unknown command, type 'help'");
+    n = 0;
+  }
+}
+
+static void reportMotorErrors() {
+  static uint32_t reported = 0, last = 0;
+  if (millis() - last < 2000) return;
+  last = millis();
+  BaseState s;
+  baseGetState(&s);
+  if (s.motor_errors != reported) Serial.printf("WARNING: %u failed motor writes (I2C)\n", (unsigned)(s.motor_errors - reported));
+  reported = s.motor_errors;
+}
+
+void setup() {
+  // Motors first: after a crash or reset the motor chip still holds its last output.
+  bool motors_ok = motorsBegin();
+  Serial.begin(115200);
+  settingsLoad();
+  Serial.printf("\nSmorphi micro-ROS firmware, robot '%s' (type 'help' for settings)\n", robot.name);
+
+  while (!motors_ok || !baseBegin()) {
+    Serial.println("ERROR: motor shield (PCA9685 @ 0x60) not found, retrying");
+    for (int i = 0; i < 100; i++) {
+      serialConsole();
+      delay(10);
+    }
+    motors_ok = motorsBegin();
+  }
   initMessages();
-  Serial.println("Wi-Fi connected, waiting for micro-ROS agent...");
+  networkBegin();
 }
 
 void loop() {
   static uint32_t last_check = 0, last_pub = 0, last_sync = 0;
+  serialConsole();
+  reportMotorErrors();
   uint32_t now = millis();
 
   switch (agent_state) {
     case WAITING_AGENT:
-      if (now - last_check > 500) {
+      if (wifiReady() && now - last_check > 500) {
         last_check = now;
         if (rmw_uros_ping_agent(100, 1) == RMW_RET_OK) agent_state = AGENT_AVAILABLE;
       }
@@ -154,7 +258,8 @@ void loop() {
         agent_state = AGENT_CONNECTED;
         baseSetEnabled(true);
         last_check = last_pub = last_sync = now;
-        Serial.println("Agent connected: /" ROBOT_NAMESPACE "/cmd_vel, /" ROBOT_NAMESPACE "/odom, /" ROBOT_NAMESPACE "/wheel_vel");
+        ping_failures = 0;
+        Serial.printf("Agent connected: /%s/cmd_vel, /%s/odom, /%s/wheel_vel\n", robot.name, robot.name, robot.name);
       } else {
         destroyEntities();
         agent_state = WAITING_AGENT;
@@ -164,14 +269,16 @@ void loop() {
     case AGENT_CONNECTED:
       if (now - last_check > 500) {
         last_check = now;
-        if (rmw_uros_ping_agent(100, 2) != RMW_RET_OK) {
+        // One lost ping is normal on Wi-Fi. Commands time out by themselves (CMD_TIMEOUT_MS).
+        ping_failures = rmw_uros_ping_agent(100, 1) == RMW_RET_OK ? 0 : ping_failures + 1;
+        if (ping_failures >= PING_FAILURES_MAX) {
           agent_state = AGENT_DISCONNECTED;
           break;
         }
       }
-      if (now - last_sync > 60000) {
+      if (now - last_sync > (time_synced ? 60000 : 1000)) {
         last_sync = now;
-        rmw_uros_sync_session(100);
+        if (rmw_uros_sync_session(100) == RMW_RET_OK) time_synced = true;
       }
       rclc_executor_spin_some(&executor, RCL_MS_TO_NS(5));
       if (now - last_pub >= ODOM_PERIOD_MS) {

@@ -20,6 +20,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, qos_profile_sensor_data
 
 from .common import quat_from_yaw, wrap, yaw_of
+from .motion_node import number
 
 
 def densify(corners, step):
@@ -60,10 +61,10 @@ class ShapePublisher(Node):
     def __init__(self):
         super().__init__('shape_publisher')
         self.shape = self.declare_parameter('shape', 'square').value
-        self.size = self.declare_parameter('size', 0.4).value
+        self.size = number(self, 'size', 0.4)
         self.heading = self.declare_parameter('heading', 'fixed').value
-        self.step = self.declare_parameter('step', 0.02).value
-        topic = self.declare_parameter('path_topic', '/path').value
+        self.step = number(self, 'step', 0.02)
+        topic = self.declare_parameter('path_topic', 'path').value
         self.odom = None
         self.create_subscription(Odometry, 'odom', self.on_odom, qos_profile_sensor_data)
         qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
@@ -75,7 +76,8 @@ class ShapePublisher(Node):
     def follower_matched(self):
         # goto_point also subscribes to /path (to cancel goals), so look for the follower itself.
         subs = self.get_subscriptions_info_by_topic(self.pub.topic_name)
-        return self.pub.get_subscription_count() > 0 and any(s.node_name == 'path_follower' for s in subs)
+        return self.pub.get_subscription_count() > 0 and any(
+            s.node_name == 'path_follower' and s.node_namespace == self.get_namespace() for s in subs)
 
     def build(self):
         o = self.odom

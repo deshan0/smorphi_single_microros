@@ -67,6 +67,7 @@ class OdomTest(Node):
 
     def on_odom(self, msg):
         self.odom = msg
+        self.odom_time = time.monotonic()
         yaw = yaw_of(msg.pose.pose.orientation)
         if self.last_yaw is not None:
             self.unwrapped += wrap(yaw - self.last_yaw)
@@ -90,6 +91,11 @@ class OdomTest(Node):
             self.get_logger().info(f'Start: {self.test}; robot pose recorded, driving now')
             return
 
+        if time.monotonic() - self.odom_time > 0.5:
+            self.get_logger().error('Odometry lost: test aborted')
+            self.cmd_pub.publish(Twist())
+            self.done = True
+            return
         if self.settle_until is not None:
             self.cmd_pub.publish(Twist())
             if time.monotonic() > self.settle_until:

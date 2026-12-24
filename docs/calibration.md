@@ -14,7 +14,7 @@ though. Do step 1 on every robot; the other steps are optional.
 ## The calibration tool
 
 `firmware/tests/motor_calibration` is a separate PlatformIO project. It has a serial menu and no Wi-Fi. It reads
-the same `config.h`, so whatever it confirms is what the main firmware uses.
+the same `config.h` and the settings saved on the robot, so whatever it confirms is what the main firmware uses.
 
 ```bash
 cd firmware/tests/motor_calibration
@@ -39,10 +39,11 @@ Wheel order everywhere: **W1 front-left, W2 front-right, W3 rear-right, W4 rear-
 
 1. Run `e`, then turn each wheel by hand in its **forward** direction (the direction that would drive the robot
    forward). Only that wheel's count should change, and it should **increase**.
-   - Another wheel's count changes: the encoder cables are swapped. Fix `ENC_A` / `ENC_B` in `config.h`, or swap
-     the cables.
-   - The count decreases: flip that wheel's `ENC_SIGN` (+1 ↔ −1).
-   - Nothing changes: check the cable. The pins are listed in `ENC_A` / `ENC_B`.
+   - Another wheel's count changes: the encoder cables are swapped. Swap the cables, or save this robot's pins:
+     `enc <wheel 1-4> <A> <B> <sign>`, then `reboot`.
+   - The count decreases: flip that wheel's sign (the last number of the `enc` command).
+   - Nothing changes: check the cable. `show` lists the pins in use. The default is Wefaa's
+     wiring, with the front-left encoder on UART2 (GPIO 16/17). If yours is on SENSOR 1 (GPIO 4/5): `enc 1 4 5 -1`.
 2. Run `d`. Each wheel should spin **forward** in turn, W1 → W4, and its count should increase.
    - Wrong wheel: fix `MOTOR_PORT`.
    - Spins backward: swap that motor's two wires on the motor shield. The firmware has no motor sign setting, so
@@ -66,7 +67,8 @@ values if yours are clearly different, for example a wheel that doesn't start at
 ## 3. Counts per revolution
 
 `COUNTS_PER_REV` = 1093 (4× quadrature of the 273-line encoder). To check: mark a wheel, run `r1` (or `r2` …),
-and see whether the wheel turned exactly 10 times. Only needed if step 4 shows a distance error of more than a few %.
+and see whether the wheel turned exactly 10 times. If not, save the better value for this robot:
+`counts <value>`, then `reboot`. Only needed if step 4 shows a distance error of more than a few %.
 
 ## 4. Floor tests
 
@@ -86,14 +88,14 @@ D_real / D_odom. Ours: within 1 %, no change.
 
 **Left/right drift (straight).** If the robot ends up offset sideways by y over a length L, its heading changed by
 about **2·y / L** rad without odometry seeing it. One side's wheels cover more ground than the other's. Ours:
-3.7 cm left per metre (≈ 4°), so the right side covers about 1.4 % more. The firmware has no setting for this yet;
-a gyro fixes it properly.
+3.7 cm left per metre (≈ 4°), so the right side covers about 1.4 % more. To correct it, connect over USB serial and set
+`trim` = 0.1 · 2 · y / L² (metres, y positive to the left; for ours 0.1 · 2 · 0.037 / 1.0² ≈ `trim 0.0074`), then `reboot` and
+repeat the test. It only corrects the steady part; a gyro fixes it properly.
 
 **Turn rate (rotate).** Lay tape along the robot's side, run a 360° turn, and measure the real angle θ_real, for
 example from how far the front and rear wheels end up from the tape. Then the effective value of
 `HALF_LX + HALF_LY` is (0.035 + 0.065) · θ_odom / θ_real. Ours turned about 3 % too far, which gives ≈ 0.097 m
-instead of 0.100 m. We left it unchanged because a gyro will replace it. To apply it, scale `HALF_LX` and
-`HALF_LY` by the same factor.
+instead of 0.100 m. To apply it: `track 0.097`, then `reboot`.
 
 **Link.** `ros2 run smorphi_bringup link_check --ros-args -r __ns:=/real -p duration:=60` reports the odometry rate,
 gaps and message age. Add `-p probe:=true`, with the wheels lifted, to measure command latency and check the 0.5 s

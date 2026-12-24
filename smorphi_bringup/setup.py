@@ -11,6 +11,7 @@ setup(
         ('share/ament_index/resource_index/packages', ['resource/' + package_name]),
         ('share/' + package_name, ['package.xml']),
         ('share/' + package_name + '/launch', glob('launch/*.launch.py')),
+        ('share/' + package_name + '/config', glob('config/*.yaml')),
         ('share/' + package_name + '/rviz', glob('rviz/*.rviz')),
     ],
     install_requires=['setuptools'],
@@ -22,6 +23,7 @@ setup(
     entry_points={
         'console_scripts': [
             'odom_tf_broadcaster = smorphi_bringup.odom_tf_broadcaster:main',
+            'fleet_status = smorphi_bringup.fleet_status:main',
             'link_check = smorphi_bringup.link_check:main',
         ],
     },

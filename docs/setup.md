@@ -83,6 +83,9 @@ Edit `include/secrets.h`:
 ```
 Find the PC's IP with `ip -4 addr` (on the interface connected to the same Wi-Fi). `secrets.h` is git-ignored.
 
+These values are only defaults. You can also leave `secrets.h` out and set everything on the robot over USB
+(see [multi_robot.md](multi_robot.md)); values saved on the robot win over `secrets.h`.
+
 Before the first flash, check the wiring with the calibration tool ([calibration.md](calibration.md)). Then:
 ```bash
 pio run -t upload
@@ -93,8 +96,8 @@ pio run -t upload
 
 Check the serial output (`pio device monitor`, 115200 baud; close it before the next upload):
 ```
-Smorphi micro-ROS firmware starting
-Wi-Fi connected, waiting for micro-ROS agent...
+Smorphi micro-ROS firmware, robot 'real' (type 'help' for settings)
+Wi-Fi connected (192.168.1.50), waiting for micro-ROS agent...
 Agent connected: /real/cmd_vel, /real/odom, /real/wheel_vel
 ```
 
@@ -130,7 +133,6 @@ odometry, so slip on the real floor is not reproduced in the simulation.
 
 ## 9. Several robots or a shared network
 
-- The firmware namespace and frames are set in `firmware/smorphi_microros/include/config.h` (`ROBOT_NAMESPACE`,
-  `ODOM_FRAME_ID`, `BASE_FRAME_ID`). The launch files take `namespace:=` / `robot_ns:=`.
+- Several robots: [multi_robot.md](multi_robot.md).
 - To keep your ROS traffic separate from others on the same network, set the same `ROS_DOMAIN_ID` in all your
   terminals. The ESP32 ↔ agent link uses UDP port `AGENT_PORT` and is not affected.

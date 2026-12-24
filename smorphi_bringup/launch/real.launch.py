@@ -2,6 +2,9 @@
 
     ros2 launch smorphi_bringup real.launch.py
     ros2 launch smorphi_bringup real.launch.py agent:=false rviz:=false
+    ros2 launch smorphi_bringup real.launch.py namespace:=smorphi1      # robot with its own name
+
+Several robots at once: fleet.launch.py.
 
 Starts: micro-ROS agent (UDP), odom -> base_link TF, robot_state_publisher (model), RViz.
 The agent comes from the micro_ros_agent package: source its workspace first
@@ -30,7 +33,7 @@ def generate_launch_description():
 
     return LaunchDescription([
         DeclareLaunchArgument('namespace', default_value='real',
-                              description='Robot namespace; must match ROBOT_NAMESPACE in firmware config.h'),
+                              description='Robot namespace; must match the name stored on the robot'),
         DeclareLaunchArgument('agent', default_value='true', description='Start the micro-ROS agent'),
         DeclareLaunchArgument('agent_port', default_value='8888', description='Agent UDP port (AGENT_PORT in secrets.h)'),
         DeclareLaunchArgument('rviz', default_value='true', description='Start RViz'),
@@ -44,6 +47,8 @@ def generate_launch_description():
         Node(package='robot_state_publisher', executable='robot_state_publisher', namespace=ns,
              parameters=[{'robot_description': robot_description}], output='screen'),
 
-        Node(package='rviz2', executable='rviz2', arguments=['-d', rviz_config],
+        Node(package='rviz2', executable='rviz2', arguments=['-d', rviz_config, '-f', [ns, '/odom']],
+             remappings=[(f'/real/{t}', ['/', ns, f'/{t}'])
+                         for t in ('robot_description', 'odom', 'path', 'goal_pose')],
              condition=IfCondition(rviz), output='log'),
     ])

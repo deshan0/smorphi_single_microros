@@ -1,20 +1,24 @@
 #include "base_controller.h"
 
 #include <Arduino.h>
+#include <esp_task_wdt.h>
 #include <math.h>
 
 #include "config.h"
 #include "encoders.h"
 #include "kinematics.h"
 #include "motors.h"
+#include "settings.h"
 
 static portMUX_TYPE state_mux = portMUX_INITIALIZER_UNLOCKED;
 static BaseState state;
 static float cmd_vx, cmd_vy, cmd_wz;
 static uint32_t cmd_time_ms;
 static bool enabled = false;
+static bool stop_robot = false, stop_all = false;
 
 void baseSetCommand(float vx, float vy, float wz) {
+  if (!isfinite(vx) || !isfinite(vy) || !isfinite(wz)) return;  // NaN/inf: ignore, the timeout stops the robot
   portENTER_CRITICAL(&state_mux);
   cmd_vx = vx;
   cmd_vy = vy;
@@ -29,6 +33,15 @@ void baseSetEnabled(bool en) {
   cmd_vx = cmd_vy = cmd_wz = 0;
   portEXIT_CRITICAL(&state_mux);
 }
+
+static void setStop(bool *flag, bool on) {
+  portENTER_CRITICAL(&state_mux);
+  *flag = on;
+  cmd_vx = cmd_vy = cmd_wz = 0;  // never resume an old command when the stop is released
+  portEXIT_CRITICAL(&state_mux);
+}
+void baseSetStop(bool on) { setStop(&stop_robot, on); }
+void baseSetStopAll(bool on) { setStop(&stop_all, on); }
 
 void baseGetState(BaseState *out) {
   portENTER_CRITICAL(&state_mux);
@@ -70,6 +83,7 @@ static int wheelControl(int w, float target, float measured, float dt) {
 
 // ---------------- Control task ----------------
 static void controlTask(void *) {
+  esp_task_wdt_add(NULL);
   int32_t prev[4];
   encodersRead(prev);
   float filt[4] = {0, 0, 0, 0};
@@ -79,6 +93,7 @@ static void controlTask(void *) {
 
   for (;;) {
     vTaskDelayUntil(&wake, pdMS_TO_TICKS(CONTROL_PERIOD_MS));
+    esp_task_wdt_reset();
     int64_t now_us = esp_timer_get_time();
     float dt = (now_us - last_us) * 1e-6f;
     last_us = now_us;
@@ -89,26 +104,26 @@ static void controlTask(void *) {
     encodersRead(now);
     float dphi[4];
     for (int w = 0; w < 4; w++) {
-      dphi[w] = (now[w] - prev[w]) * (2.0f * (float)M_PI / COUNTS_PER_REV);
+      dphi[w] = (now[w] - prev[w]) * (2.0f * (float)M_PI / robot.counts);
       prev[w] = now[w];
       filt[w] += SPEED_FILTER_ALPHA * (dphi[w] / dt - filt[w]);
     }
 
     // 2. Odometry from counted ticks (midpoint heading).
     float dx, dy, dth;
-    forwardKinematics(dphi, &dx, &dy, &dth);
+    forwardKinematics(dphi, robot.track, robot.trim, &dx, &dy, &dth);
     float mid = th + 0.5f * dth;
     x += dx * cosf(mid) - dy * sinf(mid);
     y += dx * sinf(mid) + dy * cosf(mid);
     th = atan2f(sinf(th + dth), cosf(th + dth));
     float mvx, mvy, mwz;
-    forwardKinematics(filt, &mvx, &mvy, &mwz);
+    forwardKinematics(filt, robot.track, robot.trim, &mvx, &mvy, &mwz);
 
     // 3. Command with safety timeout.
     float vx, vy, wz;
     bool active;
     portENTER_CRITICAL(&state_mux);
-    active = enabled && (millis() - cmd_time_ms) < CMD_TIMEOUT_MS;
+    active = enabled && !stop_robot && !stop_all && (millis() - cmd_time_ms) < CMD_TIMEOUT_MS;
     vx = cmd_vx;
     vy = cmd_vy;
     wz = cmd_wz;
@@ -117,7 +132,7 @@ static void controlTask(void *) {
 
     // 4. Wheel targets, scaled down together if any wheel would exceed the limit.
     float target[4];
-    inverseKinematics(vx, vy, wz, target);
+    inverseKinematics(vx, vy, wz, robot.track, robot.trim, target);
     float peak = 0;
     for (int w = 0; w < 4; w++) peak = fmaxf(peak, fabsf(target[w]));
     if (peak > MAX_WHEEL_RAD_S)
@@ -125,10 +140,8 @@ static void controlTask(void *) {
 
     // 5. Wheel PI -> motors.
     int pwm[4];
-    for (int w = 0; w < 4; w++) {
-      pwm[w] = wheelControl(w, target[w], filt[w], dt);
-      motorSet(w, pwm[w]);
-    }
+    for (int w = 0; w < 4; w++) pwm[w] = wheelControl(w, target[w], filt[w], dt);
+    bool motors_ok = motorsWrite(pwm);
 
     // 6. Share state.
     portENTER_CRITICAL(&state_mux);
@@ -138,6 +151,7 @@ static void controlTask(void *) {
     state.vx = mvx;
     state.vy = mvy;
     state.wz = mwz;
+    if (!motors_ok) state.motor_errors++;
     for (int w = 0; w < 4; w++) {
       state.target[w] = target[w];
       state.measured[w] = filt[w];
@@ -150,6 +164,8 @@ static void controlTask(void *) {
 bool baseBegin() {
   if (!motorsBegin()) return false;
   encodersBegin();
+  // If the control task ever hangs, restart: setup() switches the motors off first.
+  esp_task_wdt_init(CONTROL_WATCHDOG_S, true);
   // Core 1 (Wi-Fi runs on core 0), above the Arduino loop task (priority 1) so micro-ROS can't stall it.
   xTaskCreatePinnedToCore(controlTask, "base_ctrl", 4096, nullptr, 5, nullptr, 1);
   return true;

@@ -16,12 +16,14 @@ Check the serial output (`pio device monitor`, 115200 baud).
 
 | Serial output | Cause / fix |
 |---------------|-------------|
-| Stays before `Wi-Fi connected` | Wrong SSID or password, or a 5 GHz network. The ESP32 only works on **2.4 GHz**. |
+| `Wi-Fi '...' not connected, trying again` | Wrong SSID or password, or a 5 GHz network. The ESP32 only works on **2.4 GHz**. |
 | `Wi-Fi connected, waiting for micro-ROS agent...` forever | The agent isn't running, or `AGENT_IP` is wrong. It must be your PC's current IP, **comma-separated** (`192, 168, 1, 100`). Check `AGENT_PORT` against the agent's `--port`, and check that the firewall allows UDP 8888. |
 | `ERROR: motor shield (PCA9685 @ 0x60) not found` | The motor shield isn't detected on I2C: check that it is seated and powered. |
+| `No Wi-Fi configured` | Set `ssid`, `pass` and `agent` over serial, then `reboot` ([multi_robot.md](multi_robot.md)). |
+| `WARNING: ... failed motor writes (I2C)` | The motor board didn't answer. The firmware keeps retrying. Check the battery and the board connectors. |
 | `Agent lost: motors stopped` | Wi-Fi dropped or the agent stopped. The robot reconnects by itself when the agent is back. |
 
-The PC's IP can change (DHCP). If it does, update `secrets.h` and flash again, or reserve the IP in your router.
+The PC's IP can change (DHCP). If it does, send `agent <new ip>` and `reboot` over USB serial, or better, reserve the IP in your router.
 
 ## ROS side
 
@@ -42,6 +44,10 @@ The PC's IP can change (DHCP). If it does, update `secrets.h` and flash again, o
 | The model in RViz moves differently from the real robot | Encoder sign or wiring: see [calibration.md](calibration.md) step 1. |
 | The robot drifts sideways on long straight runs | Unseen heading change (one side's wheels slip or grip differently). See calibration.md step 4; a gyro is the real fix. |
 | Shapes end slightly rotated | The robot turns a few % more or less than odometry reports. See calibration.md, *Turn rate*. |
+| A goal or path is cancelled | Read the `Cancelled: ...` line of the motion launch: odometry was lost, the robot restarted, something else published on `cmd_vel`, or a stop is active. Send the goal again. |
+| Goals are ignored (`Stop is active`) | Release it: publish `false` on `/<ns>/stop` or `/stop_all`, whichever was used. |
+| Robot doesn't react to `cmd_vel`, but odometry works | A stop is still active on the robot: release it as above, or press EN. |
+| Two robots drive together | They have the same name. `/fleet/status` reports it; see [multi_robot.md](multi_robot.md). |
 | Robot position resets | Odometry starts at zero when the firmware starts (power-on or EN). Moving the robot by hand isn't detected. |
 | A wheel doesn't start at low speed | Raise `MOTOR_PWM_START` in `config.h` (calibration step 2). A low battery makes this worse. |
 | Robot doesn't move in Gazebo after a while | `cmd_vel_watchdog` applies the same 0.5 s timeout as the firmware: send commands continuously. |

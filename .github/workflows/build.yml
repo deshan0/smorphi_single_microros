@@ -27,6 +27,8 @@ jobs:
           echo "$HOME/.platformio/penv/bin" >> "$GITHUB_PATH"
       - name: Dummy secrets.h (template values)
         run: cp firmware/smorphi_microros/include/secrets.h.example firmware/smorphi_microros/include/secrets.h
+      - name: Kinematics test on the PC
+        run: g++ -DBOARD_V2_8 -I firmware/smorphi_microros/include firmware/tests/host/test_kinematics.cpp -o /tmp/t && /tmp/t
       - name: Build micro-ROS firmware
         run: pio run -d firmware/smorphi_microros
       - name: Build calibration tool

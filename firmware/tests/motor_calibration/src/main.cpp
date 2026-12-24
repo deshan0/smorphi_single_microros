@@ -11,6 +11,7 @@
 //   r1..r4   10-revolution test for one wheel (refines counts per revolution)
 //   a        run d, b and c in a row
 //   s        stop all motors
+//   help     per-robot settings (name, Wi-Fi, encoder pins ...), saved on the robot for the main firmware too
 //
 // PWM is the raw Adafruit Motor Shield value, setSpeed(0..255).
 // Wheel order everywhere: W1 FL, W2 FR, W3 RR, W4 RL (see README).
@@ -21,6 +22,7 @@
 #include "soc/gpio_reg.h"
 
 #include "config.h"
+#include "settings.h"
 
 static const char *WHEEL_NAME[4] = {"W1_FL", "W2_FR", "W3_RR", "W4_RL"};
 
@@ -34,7 +36,7 @@ static const int8_t QDEC[16] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1,
 
 static inline uint8_t readAB(int w) {
   uint32_t in = REG_READ(GPIO_IN_REG);  // all encoder pins are < 32
-  return (((in >> ENC_A[w]) & 1) << 1) | ((in >> ENC_B[w]) & 1);
+  return (((in >> robot.enc_a[w]) & 1) << 1) | ((in >> robot.enc_b[w]) & 1);
 }
 
 template <int W>
@@ -47,22 +49,22 @@ static void IRAM_ATTR encIsr() {
 static void encodersBegin() {
   void (*isr[4])() = {encIsr<0>, encIsr<1>, encIsr<2>, encIsr<3>};
   for (int w = 0; w < 4; w++) {
-    pinMode(ENC_A[w], INPUT_PULLUP);
-    pinMode(ENC_B[w], INPUT_PULLUP);
+    pinMode(robot.enc_a[w], INPUT_PULLUP);
+    pinMode(robot.enc_b[w], INPUT_PULLUP);
     enc_state[w] = readAB(w);
-    attachInterrupt(digitalPinToInterrupt(ENC_A[w]), isr[w], CHANGE);
-    attachInterrupt(digitalPinToInterrupt(ENC_B[w]), isr[w], CHANGE);
+    attachInterrupt(digitalPinToInterrupt(robot.enc_a[w]), isr[w], CHANGE);
+    attachInterrupt(digitalPinToInterrupt(robot.enc_b[w]), isr[w], CHANGE);
   }
 }
 
 // Sign-corrected counts: robot-forward rotation is positive for every wheel.
 static void readCounts(int32_t out[4]) {
   noInterrupts();
-  for (int w = 0; w < 4; w++) out[w] = enc_raw[w] * ENC_SIGN[w];
+  for (int w = 0; w < 4; w++) out[w] = enc_raw[w] * robot.enc_sign[w];
   interrupts();
 }
 
-static float countsToRad(float counts) { return counts * 2.0f * PI / COUNTS_PER_REV; }
+static float countsToRad(float counts) { return counts * 2.0f * PI / robot.counts; }
 
 // ---------------- Motors ----------------
 // pwm > 0 = FORWARD, pwm < 0 = BACKWARD (Wefaa library: FORWARD = robot forward)
@@ -192,9 +194,9 @@ static bool testCurve() {
   return true;
 }
 
-// Drive one wheel slowly for 10 revolutions by the current COUNTS_PER_REV.
+// Drive one wheel slowly for 10 revolutions by the current robot.counts.
 static bool testRevs(int w) {
-  const int32_t target = (int32_t)(10 * COUNTS_PER_REV);
+  const int32_t target = (int32_t)(10 * robot.counts);
   Serial.printf("# REVS: mark wheel %s and the frame. Starting in 3 s...\n", WHEEL_NAME[w]);
   if (!waitMs(3000)) return false;
   int32_t c0[4], c[4];
@@ -223,13 +225,14 @@ static bool testRevs(int w) {
 static void printHelp() {
   Serial.println();
   Serial.println("# Smorphi motor calibration. LIFT THE WHEELS OFF THE GROUND.");
-  Serial.printf("# COUNTS_PER_REV=%.1f  (from config.h)\n", COUNTS_PER_REV);
-  Serial.println("# e=encoders d=direction b=deadband c=curve r1..r4=10-rev test a=d+b+c s=stop");
+  Serial.printf("# counts per rev: %.1f\n", robot.counts);
+  Serial.println("# e=encoders d=direction b=deadband c=curve r1..r4=10-rev test a=d+b+c s=stop help=robot settings");
 }
 
 void setup() {
   Serial.begin(115200);
   delay(300);
+  settingsLoad();
   Wire.begin(I2C_SDA, I2C_SCL);
   if (!shield.begin()) {
     Serial.println("# ERROR: motor shield (PCA9685 @ 0x60) not found");
@@ -246,6 +249,8 @@ void loop() {
   String cmd = Serial.readStringUntil('\n');
   cmd.trim();
   if (cmd.length() == 0) return;
+
+  if (settingsCommand(cmd.c_str())) return;
 
   bool ok = true;
   char c = cmd[0];

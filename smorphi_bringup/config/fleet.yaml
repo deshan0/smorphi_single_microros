@@ -1,0 +1,8 @@
+# Robots started by fleet.launch.py. Each name must match the name stored on that robot (serial command "name smorphi1").
+# x, y (m) and yaw (deg): where the robot stands in the shared "world" frame when it is switched on.
+# The robots can't measure this themselves: place each one on its mark, then press EN or switch it on.
+robots:
+  smorphi1: {x: 0.0, y: 0.0, yaw: 0.0}
+  smorphi2: {x: 0.0, y: 0.5, yaw: 0.0}
+  smorphi3: {x: 0.0, y: 1.0, yaw: 0.0}
+  smorphi4: {x: 0.0, y: 1.5, yaw: 0.0}

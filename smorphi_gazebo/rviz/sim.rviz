@@ -7,10 +7,10 @@ Visualization Manager:
   Class: ""
   Displays:
     - Class: rviz_default_plugins/Path
-      Name: Planned path (/path)
+      Name: Planned path
       Enabled: true
       Topic:
-        Value: /path
+        Value: /sim/path
         Depth: 1
         Durability Policy: Transient Local
         Reliability Policy: Reliable
@@ -84,7 +84,7 @@ Visualization Manager:
     - Class: rviz_default_plugins/Measure
     - Class: rviz_default_plugins/SetGoal
       Topic:
-        Value: /goal_pose
+        Value: /sim/goal_pose
     - Class: rviz_default_plugins/PublishPoint
       Topic:
         Value: /clicked_point

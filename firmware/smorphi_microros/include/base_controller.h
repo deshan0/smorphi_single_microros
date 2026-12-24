@@ -1,6 +1,6 @@
 // Base controller: runs as its own FreeRTOS task, independent of micro-ROS.
 // Every CONTROL_PERIOD_MS: read encoders -> odometry -> cmd_vel to wheel targets -> wheel PI -> motors.
-// Safety: motors stop if no command for CMD_TIMEOUT_MS or when disabled (agent lost).
+// Safety: motors stop if no command for CMD_TIMEOUT_MS, when disabled (agent lost), or while a stop is latched.
 #pragma once
 #include <stdint.h>
 
@@ -10,9 +10,12 @@ struct BaseState {
   float target[4];         // wheel targets (rad/s)
   float measured[4];       // filtered wheel speeds (rad/s)
   int pwm[4];              // motor output (-255..255)
+  uint32_t motor_errors;   // control cycles with a failed motor write (I2C)
 };
 
 bool baseBegin();                                  // motors, encoders, start task
 void baseSetCommand(float vx, float vy, float wz); // from cmd_vel; refreshes the timeout
 void baseSetEnabled(bool enabled);                 // false = stop and ignore commands
+void baseSetStop(bool on);                         // latched stop for this robot (/<name>/stop)
+void baseSetStopAll(bool on);                      // latched stop for all robots (/stop_all)
 void baseGetState(BaseState *out);

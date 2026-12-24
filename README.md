@@ -61,6 +61,8 @@ Full instructions: [docs/setup.md](docs/setup.md).
    ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -r cmd_vel:=/real/cmd_vel -p speed:=0.15
    ```
 
+Several robots? Each one gets its own name, and one command starts them all: [docs/multi_robot.md](docs/multi_robot.md).
+
 No robot? Run the simulation: `ros2 launch smorphi_gazebo sim.launch.py`.
 
 ## Common commands
@@ -68,12 +70,14 @@ No robot? Run the simulation: `ros2 launch smorphi_gazebo sim.launch.py`.
 | Goal | Command |
 |------|---------|
 | Real robot + RViz | `ros2 launch smorphi_bringup real.launch.py` (`agent:=false` if the agent runs elsewhere) |
+| Several robots | `ros2 launch smorphi_bringup fleet.launch.py robots:=smorphi1,smorphi2` |
 | Simulation | `ros2 launch smorphi_gazebo sim.launch.py` (`gui:=false rviz:=false` headless) |
 | Digital twin | `ros2 launch smorphi_twin twin.launch.py` |
 | Motion nodes | `ros2 launch smorphi_motion motion.launch.py robot_ns:=real` (or `sim`) |
-| Go to a point | RViz **2D Goal Pose**, or publish `geometry_msgs/PoseStamped` on `/goal_pose` |
+| Go to a point | RViz **2D Goal Pose**, or publish `geometry_msgs/PoseStamped` on `/real/goal_pose` |
 | Drive a shape | `ros2 run smorphi_motion shape_publisher --ros-args -r __ns:=/real -p shape:=square -p size:=0.4` |
-| Stop a path | `ros2 topic pub --once /path nav_msgs/msg/Path "{}"` |
+| **Stop a robot** (stays stopped) | `ros2 topic pub --once /real/stop std_msgs/msg/Bool "{data: true}"`; all robots: `/stop_all`; release with `false` |
+| Cancel a goal or path | press `k` in teleop, or `ros2 topic pub --once /real/path nav_msgs/msg/Path "{}"` |
 | Odometry test | `ros2 run smorphi_motion odom_test --ros-args -r __ns:=/real -p test:=straight -p distance:=1.0` |
 | Link check | `ros2 run smorphi_bringup link_check --ros-args -r __ns:=/real -p duration:=60` |
 
@@ -84,9 +88,12 @@ No robot? Run the simulation: `ros2 launch smorphi_gazebo sim.launch.py`.
 | `/real/cmd_vel` | `geometry_msgs/Twist` (vx, vy, wz in the body frame) | PC → robot |
 | `/real/odom` | `nav_msgs/Odometry`, frame `real/odom` → `real/base_link`, ~19 Hz | robot → PC |
 | `/real/wheel_vel` | `std_msgs/Float32MultiArray`: target ×4, measured ×4 (rad/s), PWM ×4 | robot → PC |
-| `/goal_pose`, `/path` | `PoseStamped`, `Path` (any TF frame) | → motion nodes |
+| `/real/stop`, `/stop_all` | `std_msgs/Bool`: `true` stops and stays stopped, `false` releases | PC → robot |
+| `/<ns>/goal_pose`, `/<ns>/path` | `PoseStamped`, `Path` (any TF frame) | → motion nodes |
+| `/fleet/status` | `diagnostic_msgs/DiagnosticArray`: which robots are online, and their pose | `fleet.launch.py` → |
 | `/<ns>/goal_reached`, `/<ns>/path_done` | `std_msgs/Bool` | motion nodes → |
 
+`real` is the default robot name; a robot can be given its own ([docs/multi_robot.md](docs/multi_robot.md)).
 The simulation uses the same names under `/sim`. Wheel order everywhere: W1 front-left, W2 front-right,
 W3 rear-right, W4 rear-left.
 
@@ -106,6 +113,7 @@ absolute localisation. A gyro or an overhead camera are the planned next steps. 
 ## Documentation
 
 - [docs/setup.md](docs/setup.md): installation, Wi-Fi, flashing, first run
+- [docs/multi_robot.md](docs/multi_robot.md): naming robots and running several at once
 - [docs/calibration.md](docs/calibration.md): calibrating your own robot
 - [docs/troubleshooting.md](docs/troubleshooting.md): common problems
 
@@ -113,8 +121,11 @@ absolute localisation. A gyro or an overhead camera are the planned next steps. 
 
 - The motors stop 0.5 s after the last `cmd_vel`, and when the agent connection is lost.
 - Speed limits are applied in the firmware (10 rad/s per wheel, about 0.3 m/s) and in the motion nodes.
-- Run first tests with the wheels off the ground. To stop at any time, press `k` in teleop or Ctrl+C the
-  motion launch.
+- `/<ns>/stop` and `/stop_all` stop the robot and keep it stopped until released. They need a working Wi-Fi link, so
+  they don't replace the power switch.
+- Goals and paths are cancelled, and not resumed, when odometry is lost for 0.5 s, when the pose jumps (robot
+  restarted), or when something else publishes on `cmd_vel`. Pressing `k` in teleop therefore ends a running goal.
+- Run first tests with the wheels off the ground.
 
 ## Licence
 
