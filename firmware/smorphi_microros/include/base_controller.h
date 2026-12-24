@@ -1,5 +1,5 @@
 // Base controller: runs as its own FreeRTOS task, independent of micro-ROS.
-// Every CONTROL_PERIOD_MS: read encoders -> odometry -> cmd_vel to wheel targets -> wheel PI -> motors.
+// Every CONTROL_PERIOD_MS: read encoders -> odometry -> cmd_vel (speed and acceleration limits) -> wheel PI -> motors.
 // Safety: motors stop if no command for CMD_TIMEOUT_MS, when disabled (agent lost), or while a stop is latched.
 #pragma once
 #include <stdint.h>

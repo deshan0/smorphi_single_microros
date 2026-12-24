@@ -29,7 +29,7 @@ static const int MOTOR_PORT[4] = {1, 2, 3, 4};   // Adafruit Motor Shield V2 (PC
 #define MOTOR_PWM_START    70        // lowest PWM that starts every wheel from rest (measured 54-68)
 #define MOTOR_PWM_MIN_RUN  26        // lowest PWM that keeps every wheel turning (measured 22-26)
 #define MAX_WHEEL_RAD_S    10.0f     // usable limit; PWM 255 gives ~10.5 rad/s (~0.32 m/s at the wheel)
-#define MIN_WHEEL_RAD_S    0.7f      // slowest steady wheel speed (PWM 26); smaller non-zero targets are raised to this
+#define MIN_WHEEL_RAD_S    0.7f      // slowest steady wheel speed (PWM 26); below it the wheel moves in short bursts
 #else
 #error "No board profile selected. Add e.g. -D BOARD_V2_8 to build_flags."
 #endif
@@ -47,3 +47,11 @@ static const int MOTOR_PORT[4] = {1, 2, 3, 4};   // Adafruit Motor Shield V2 (PC
 #define WHEEL_I_LIMIT      60.0f     // max integral contribution, PWM
 #define SPEED_FILTER_ALPHA 0.4f      // low-pass on measured wheel speed (1 = no filter)
 #define STALL_RAD_S        0.3f      // below this a wheel counts as stopped -> start kick
+// Slow driving (below MIN_WHEEL_RAD_S): how far the wheel may lag behind or run ahead of the wanted angle
+#define SLOW_LAG_START     0.02f     // lag that starts a burst, rad
+#define SLOW_LAG_MAX       0.15f     // most lag kept, rad (limits the catch-up after a blocked wheel)
+#define SLOW_LAG_MIN       0.50f     // most lead kept, rad
+// Body command limits, defaults for the per-robot settings "speed", "turn" and "accel"
+#define DEFAULT_SPEED      0.30f     // max linear speed, m/s
+#define DEFAULT_TURN       3.0f      // max turn rate, rad/s
+#define DEFAULT_ACCEL      0.6f      // acceleration, m/s^2 (slowing down may use twice this)

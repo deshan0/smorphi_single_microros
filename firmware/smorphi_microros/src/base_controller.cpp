@@ -7,6 +7,7 @@
 #include "config.h"
 #include "encoders.h"
 #include "kinematics.h"
+#include "motion_limits.h"
 #include "motors.h"
 #include "settings.h"
 
@@ -16,6 +17,7 @@ static float cmd_vx, cmd_vy, cmd_wz;
 static uint32_t cmd_time_ms;
 static bool enabled = false;
 static bool stop_robot = false, stop_all = false;
+static bool ramp_reset = false;  // a stop or disable happened, even if already released again
 
 void baseSetCommand(float vx, float vy, float wz) {
   if (!isfinite(vx) || !isfinite(vy) || !isfinite(wz)) return;  // NaN/inf: ignore, the timeout stops the robot
@@ -30,6 +32,7 @@ void baseSetCommand(float vx, float vy, float wz) {
 void baseSetEnabled(bool en) {
   portENTER_CRITICAL(&state_mux);
   enabled = en;
+  if (!en) ramp_reset = true;
   cmd_vx = cmd_vy = cmd_wz = 0;
   portEXIT_CRITICAL(&state_mux);
 }
@@ -37,6 +40,7 @@ void baseSetEnabled(bool en) {
 static void setStop(bool *flag, bool on) {
   portENTER_CRITICAL(&state_mux);
   *flag = on;
+  if (on) ramp_reset = true;
   cmd_vx = cmd_vy = cmd_wz = 0;  // never resume an old command when the stop is released
   portEXIT_CRITICAL(&state_mux);
 }
@@ -49,38 +53,6 @@ void baseGetState(BaseState *out) {
   portEXIT_CRITICAL(&state_mux);
 }
 
-// ---------------- Wheel speed controller ----------------
-// Feed-forward from the calibrated motor model (config.h) + PI on the error, with start kick and minimum running PWM.
-struct WheelPI {
-  float integ = 0;
-  float last_target = 0;
-};
-static WheelPI pi[4];
-
-static int wheelControl(int w, float target, float measured, float dt) {
-  WheelPI &c = pi[w];
-  if (fabsf(target) < 1e-3f) {
-    c.integ = 0;
-    c.last_target = 0;
-    return 0;
-  }
-  if (fabsf(target) < MIN_WHEEL_RAD_S) target = copysignf(MIN_WHEEL_RAD_S, target);
-  if (target * c.last_target <= 0) c.integ = 0;  // direction change: drop old integral
-  c.last_target = target;
-
-  float err = target - measured;
-  c.integ = constrain(c.integ + WHEEL_KI * err * dt, -WHEEL_I_LIMIT, WHEEL_I_LIMIT);
-  float u = copysignf(MOTOR_PWM_PER_RAD * fabsf(target) + MOTOR_PWM_OFFSET, target) + WHEEL_KP * err + c.integ;
-
-  // Never drive against the target direction; keep at least the minimum running PWM.
-  float mag = (u * target > 0) ? fabsf(u) : 0;
-  if (mag < MOTOR_PWM_MIN_RUN) mag = MOTOR_PWM_MIN_RUN;
-  // Static friction: a stopped wheel needs a kick to start.
-  if (fabsf(measured) < STALL_RAD_S && mag < MOTOR_PWM_START) mag = MOTOR_PWM_START;
-  if (mag > 255) mag = 255;
-  return (int)lroundf(copysignf(mag, target));
-}
-
 // ---------------- Control task ----------------
 static void controlTask(void *) {
   esp_task_wdt_add(NULL);
@@ -90,6 +62,8 @@ static void controlTask(void *) {
   float x = 0, y = 0, th = 0;
   int64_t last_us = esp_timer_get_time();
   TickType_t wake = xTaskGetTickCount();
+  Ramp ramp;
+  WheelPI pi[4];
 
   for (;;) {
     vTaskDelayUntil(&wake, pdMS_TO_TICKS(CONTROL_PERIOD_MS));
@@ -121,18 +95,26 @@ static void controlTask(void *) {
 
     // 3. Command with safety timeout.
     float vx, vy, wz;
-    bool active;
+    bool active, reset;
     portENTER_CRITICAL(&state_mux);
     active = enabled && !stop_robot && !stop_all && (millis() - cmd_time_ms) < CMD_TIMEOUT_MS;
     vx = cmd_vx;
     vy = cmd_vy;
     wz = cmd_wz;
+    reset = ramp_reset;
+    ramp_reset = false;
     portEXIT_CRITICAL(&state_mux);
     if (!active) vx = vy = wz = 0;
+    // Stops and timeouts act at once; only normal commands (including zero) are ramped.
+    if (!active || reset) ramp = Ramp();
+    if (active) {
+      limitSpeed(&vx, &vy, &wz, robot.speed, robot.turn);
+      rampStep(ramp, vx, vy, wz, robot.accel, robot.track, dt);
+    }
 
     // 4. Wheel targets, scaled down together if any wheel would exceed the limit.
     float target[4];
-    inverseKinematics(vx, vy, wz, robot.track, robot.trim, target);
+    inverseKinematics(ramp.vx, ramp.vy, ramp.wz, robot.track, robot.trim, target);
     float peak = 0;
     for (int w = 0; w < 4; w++) peak = fmaxf(peak, fabsf(target[w]));
     if (peak > MAX_WHEEL_RAD_S)
@@ -140,7 +122,7 @@ static void controlTask(void *) {
 
     // 5. Wheel PI -> motors.
     int pwm[4];
-    for (int w = 0; w < 4; w++) pwm[w] = wheelControl(w, target[w], filt[w], dt);
+    for (int w = 0; w < 4; w++) pwm[w] = wheelControl(pi[w], target[w], filt[w], dphi[w], dt);
     bool motors_ok = motorsWrite(pwm);
 
     // 6. Share state.

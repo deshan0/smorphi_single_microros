@@ -48,6 +48,9 @@ void settingsLoad() {
   robot.counts = nvs.getFloat("counts", COUNTS_PER_REV);
   robot.trim = nvs.getFloat("trim", 0.0f);
   robot.track = nvs.getFloat("track", HALF_LX + HALF_LY);
+  robot.speed = nvs.getFloat("speed", DEFAULT_SPEED);
+  robot.turn = nvs.getFloat("turn", DEFAULT_TURN);
+  robot.accel = nvs.getFloat("accel", DEFAULT_ACCEL);
   nvs.end();
 }
 
@@ -115,6 +118,7 @@ static void show() {
     Serial.printf("enc %d  %d %d %+d\n", w + 1, robot.enc_a[w], robot.enc_b[w], robot.enc_sign[w]);
   warnPins(robot.enc_a, robot.enc_b);
   Serial.printf("counts %.1f\ntrim   %.4f\ntrack  %.4f\n", robot.counts, robot.trim, robot.track);
+  Serial.printf("speed  %.2f\nturn   %.2f\naccel  %.2f\n", robot.speed, robot.turn, robot.accel);
 }
 
 void settingsHelp() {
@@ -129,6 +133,9 @@ void settingsHelp() {
       "  counts <value>           encoder counts per wheel revolution, 900..1300\n"
       "  trim <value>             left/right drift correction, -0.05..0.05\n"
       "  track <metres>           effective half_lx + half_ly, 0.05..0.20\n"
+      "  speed <m/s>              max linear speed, 0.05..0.40\n"
+      "  turn <rad/s>             max turn rate, 0.2..4.0\n"
+      "  accel <m/s^2>            acceleration limit, 0.1..5 (slowing down may use twice this)\n"
       "  factory                  forget all saved settings\n"
       "  reboot");
 }
@@ -184,6 +191,15 @@ bool settingsCommand(const char *line) {
   } else if (!strcmp(cmd, "track")) {
     float v;
     ok = sscanf(arg, "%f", &v) == 1 && v >= 0.05f && v <= 0.20f && nvs.putFloat("track", v) > 0;
+  } else if (!strcmp(cmd, "speed")) {
+    float v;
+    ok = sscanf(arg, "%f", &v) == 1 && v >= 0.05f && v <= 0.40f && nvs.putFloat("speed", v) > 0;
+  } else if (!strcmp(cmd, "turn")) {
+    float v;
+    ok = sscanf(arg, "%f", &v) == 1 && v >= 0.2f && v <= 4.0f && nvs.putFloat("turn", v) > 0;
+  } else if (!strcmp(cmd, "accel")) {
+    float v;
+    ok = sscanf(arg, "%f", &v) == 1 && v >= 0.1f && v <= 5.0f && nvs.putFloat("accel", v) > 0;
   } else if (!strcmp(cmd, "factory")) {
     ok = nvs.clear();
   } else {
