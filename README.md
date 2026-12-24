@@ -20,7 +20,7 @@ yet**. If you try another setup, please open an issue with what worked.
 
 | Part | What it does |
 |------|--------------|
-| `firmware/smorphi_microros` | ESP32 firmware (PlatformIO): `cmd_vel` → mecanum inverse kinematics → per-wheel PI control; encoder odometry at 20 Hz; motors stop 0.5 s after the last command or when the agent is lost |
+| `firmware/smorphi_microros` | ESP32 firmware (PlatformIO): `cmd_vel` → mecanum inverse kinematics → per-wheel PI control; encoder odometry at 20 Hz; motors stop 0.5 s after the last command or when the agent is lost; status topic; optional update over Wi-Fi |
 | `firmware/tests/motor_calibration` | Serial tool to check encoder wiring and measure deadband, speed curve and counts per revolution |
 | `smorphi_description` | URDF/xacro model and Gazebo plugins |
 | `smorphi_bringup` | Real robot: micro-ROS agent, TF, model, RViz; `link_check` for the Wi-Fi link |
@@ -88,6 +88,7 @@ No robot? Run the simulation: `ros2 launch smorphi_gazebo sim.launch.py`.
 | `/real/cmd_vel` | `geometry_msgs/Twist` (vx, vy, wz in the body frame) | PC → robot |
 | `/real/odom` | `nav_msgs/Odometry`, frame `real/odom` → `real/base_link`, ~19 Hz | robot → PC |
 | `/real/wheel_vel` | `std_msgs/Float32MultiArray`: target ×4, measured ×4 (rad/s), PWM ×4 | robot → PC |
+| `/real/status` | `diagnostic_msgs/DiagnosticStatus`, 1 Hz, best effort: OK or WARN, firmware version, stop, motor errors, Wi-Fi signal, uptime | robot → PC |
 | `/real/stop`, `/stop_all` | `std_msgs/Bool`: `true` stops and stays stopped, `false` releases | PC → robot |
 | `/<ns>/goal_pose`, `/<ns>/path` | `PoseStamped`, `Path` (any TF frame) | → motion nodes |
 | `/fleet/status` | `diagnostic_msgs/DiagnosticArray`: which robots are online, and their pose | `fleet.launch.py` → |

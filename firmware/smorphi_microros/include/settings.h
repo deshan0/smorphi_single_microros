@@ -14,6 +14,7 @@ struct RobotSettings {
   float counts;         // encoder counts per wheel revolution (4x decoding)
   float trim;           // left/right drift correction: right wheels cover (1 + trim), left (1 - trim) times the distance
   float track;          // effective half_lx + half_ly in metres (turn-rate calibration)
+  char ota_pass[65];    // password for updates over Wi-Fi, empty = off
 };
 
 extern RobotSettings robot;

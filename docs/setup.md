@@ -96,7 +96,7 @@ pio run -t upload
 
 Check the serial output (`pio device monitor`, 115200 baud; close it before the next upload):
 ```
-Smorphi micro-ROS firmware, robot 'real' (type 'help' for settings)
+Smorphi micro-ROS firmware 0.2.0, robot 'real' (type 'help' for settings)
 Wi-Fi connected (192.168.1.50), waiting for micro-ROS agent...
 Agent connected: /real/cmd_vel, /real/odom, /real/wheel_vel
 ```

@@ -1,6 +1,8 @@
 // Robot-specific values, selected by a board profile (build flag in platformio.ini).
 #pragma once
 
+#define FIRMWARE_VERSION "0.2.0"
+
 // ---------------- ROS naming ----------------
 // Default robot name. With several robots, give each its own over serial: "name smorphi1" (see settings.h).
 #define ROBOT_NAMESPACE    "real"
@@ -37,8 +39,10 @@ static const int MOTOR_PORT[4] = {1, 2, 3, 4};   // Adafruit Motor Shield V2 (PC
 // ---------------- Control (same for all boards) ----------------
 #define CONTROL_PERIOD_MS  20        // wheel PID + odometry at 50 Hz
 #define ODOM_PERIOD_MS     50        // publish /odom and /wheel_vel at 20 Hz
+#define STATUS_PERIOD_MS   1000      // publish /status
 #define CMD_TIMEOUT_MS     500       // stop if no cmd_vel for this long
 #define CONTROL_WATCHDOG_S 2         // restart if the control task hangs this long
+#define UPDATE_WATCHDOG_S  15        // the same during a Wi-Fi update: flash erases stall both cores
 #define PUBLISH_TIMEOUT_MS 10        // longest wait for an odometry acknowledgement
 #define PING_FAILURES_MAX  3         // failed agent pings (one per 0.5 s, only while nothing else proves the agent alive) before reconnecting
 #define PING_TIMEOUT_MS    300       // agent ping wait; a ping blocks the loop, so keep it short (below the 500 ms odometry timeout)

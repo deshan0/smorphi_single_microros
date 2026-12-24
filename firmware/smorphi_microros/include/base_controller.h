@@ -1,6 +1,7 @@
 // Base controller: runs as its own FreeRTOS task, independent of micro-ROS.
 // Every CONTROL_PERIOD_MS: read encoders -> odometry -> cmd_vel to wheel targets -> wheel PI -> motors.
-// Safety: motors stop if no command for CMD_TIMEOUT_MS, when disabled (agent lost), or while a stop is latched.
+// Safety: motors stop if no command for CMD_TIMEOUT_MS, when disabled (agent lost), while a stop is latched, or during a
+// firmware update.
 #pragma once
 #include <stdint.h>
 
@@ -19,3 +20,8 @@ void baseSetEnabled(bool enabled);                 // false = stop and ignore co
 void baseSetStop(bool on);                         // latched stop for this robot (/<name>/stop)
 void baseSetStopAll(bool on);                      // latched stop for all robots (/stop_all)
 void baseGetState(BaseState *out);
+const char *baseStopState();                       // latched stop: "no", "robot" or "all" ("all" wins)
+// Before a firmware update: motors off, and they stay off until baseEndUpdate(). True once zero output has been
+// written to all four motors. False (motor board not answering): don't update.
+bool baseStartUpdate();
+void baseEndUpdate();

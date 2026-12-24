@@ -52,6 +52,7 @@ Every topic starts with the robot's name, so your program always knows who is sp
 | `/smorphi1/goal_pose`, `/smorphi1/path` | send it somewhere (in frame `world`, `smorphi1/odom`, ...) |
 | `/smorphi1/goal_reached`, `/smorphi1/path_done` | it arrived |
 | `/smorphi1/stop` | stop this robot (`true`), release it (`false`) |
+| `/smorphi1/status` | once per second: health of the robot (firmware version, stop, motor errors, Wi-Fi signal) |
 | `/stop_all` | the same for every robot |
 | `/fleet/status` | once per second: every robot's name, online or offline, position and speed |
 
@@ -63,6 +64,29 @@ ros2 topic pub --once /smorphi2/goal_pose geometry_msgs/msg/PoseStamped \
 ros2 topic pub --once /stop_all std_msgs/msg/Bool "{data: true}"
 ```
 In RViz, **2D Goal Pose** goes to the first robot. Choose another one in the *Tool Properties* panel (topic).
+
+## 4. Update over Wi-Fi
+
+Once set up, new firmware goes to the robots without a cable. It is off until a robot has a password. Flash it by USB
+once ([setup.md](setup.md)), then in the serial monitor of each robot (8 to 64 characters):
+```
+ota MyUpdatePassword
+reboot
+```
+From the PC, on the same network, with the robots' IP addresses (serial line `Update over Wi-Fi ready at ...`, or your
+router's list):
+```bash
+firmware/update_wifi.sh 192.168.1.50 192.168.1.51      # builds, asks for the password, one robot after the other
+```
+The password can also come from `SMORPHI_OTA_PASSWORD`. No micro-ROS agent is needed. The robot connects back to the
+PC for the transfer, so the PC's firewall must allow incoming TCP connections from the robots.
+
+- **The wheels stop** as soon as an update starts and stay stopped. The robot then restarts with the new firmware.
+  If the update fails, the serial monitor says why and the old firmware carries on.
+- The password check is **not encryption**: the firmware is sent in the clear, and someone listening can try to guess
+  the password. Use it only on a network you trust. `ota off` and `reboot` switch it off.
+- A new firmware that crashes or can't join Wi-Fi can't be repaired over Wi-Fi: connect USB and run
+  `pio run -t upload` (hold **BOOT**, then press **EN**). Saved settings are kept.
 
 ## Limits
 

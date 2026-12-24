@@ -48,6 +48,7 @@ void settingsLoad() {
   robot.counts = nvs.getFloat("counts", COUNTS_PER_REV);
   robot.trim = nvs.getFloat("trim", 0.0f);
   robot.track = nvs.getFloat("track", HALF_LX + HALF_LY);
+  loadString("ota", robot.ota_pass, sizeof(robot.ota_pass), "");
   nvs.end();
 }
 
@@ -108,6 +109,7 @@ static void savedPins(int *a, int *b) {
 }
 
 static void show() {
+  Serial.printf("firmware %s\n", FIRMWARE_VERSION);
   Serial.printf("name   %s\nssid   %s\npass   %s\nagent  %u.%u.%u.%u %u\n", robot.name, robot.ssid,
                 robot.pass[0] ? "(set)" : "(empty)", robot.agent_ip[0], robot.agent_ip[1], robot.agent_ip[2],
                 robot.agent_ip[3], robot.agent_port);
@@ -115,6 +117,7 @@ static void show() {
     Serial.printf("enc %d  %d %d %+d\n", w + 1, robot.enc_a[w], robot.enc_b[w], robot.enc_sign[w]);
   warnPins(robot.enc_a, robot.enc_b);
   Serial.printf("counts %.1f\ntrim   %.4f\ntrack  %.4f\n", robot.counts, robot.trim, robot.track);
+  Serial.printf("ota    %s\n", robot.ota_pass[0] ? "(set)" : "(off)");
 }
 
 void settingsHelp() {
@@ -129,6 +132,7 @@ void settingsHelp() {
       "  counts <value>           encoder counts per wheel revolution, 900..1300\n"
       "  trim <value>             left/right drift correction, -0.05..0.05\n"
       "  track <metres>           effective half_lx + half_ly, 0.05..0.20\n"
+      "  ota <password> | off     firmware update over Wi-Fi, password of 8 to 64 characters\n"
       "  factory                  forget all saved settings\n"
       "  reboot");
 }
@@ -184,6 +188,12 @@ bool settingsCommand(const char *line) {
   } else if (!strcmp(cmd, "track")) {
     float v;
     ok = sscanf(arg, "%f", &v) == 1 && v >= 0.05f && v <= 0.20f && nvs.putFloat("track", v) > 0;
+  } else if (!strcmp(cmd, "ota")) {
+    if (!strcmp(arg, "off")) {
+      if (nvs.isKey("ota")) ok = nvs.remove("ota");
+    } else {
+      ok = strlen(arg) >= 8 && strlen(arg) < sizeof(robot.ota_pass) && nvs.putString("ota", arg) > 0;
+    }
   } else if (!strcmp(cmd, "factory")) {
     ok = nvs.clear();
   } else {

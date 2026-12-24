@@ -16,6 +16,7 @@ static float cmd_vx, cmd_vy, cmd_wz;
 static uint32_t cmd_time_ms;
 static bool enabled = false;
 static bool stop_robot = false, stop_all = false;
+static bool updating = false, parked = false;  // firmware update; parked = zero output written
 
 void baseSetCommand(float vx, float vy, float wz) {
   if (!isfinite(vx) || !isfinite(vy) || !isfinite(wz)) return;  // NaN/inf: ignore, the timeout stops the robot
@@ -47,6 +48,44 @@ void baseGetState(BaseState *out) {
   portENTER_CRITICAL(&state_mux);
   *out = state;
   portEXIT_CRITICAL(&state_mux);
+}
+
+const char *baseStopState() {
+  portENTER_CRITICAL(&state_mux);
+  bool one = stop_robot, all = stop_all;
+  portEXIT_CRITICAL(&state_mux);
+  return all ? "all" : one ? "robot" : "no";
+}
+
+// ---------------- Firmware update ----------------
+static void setUpdating(bool on) {
+  portENTER_CRITICAL(&state_mux);
+  updating = on;
+  parked = false;
+  cmd_vx = cmd_vy = cmd_wz = 0;
+  portEXIT_CRITICAL(&state_mux);
+}
+
+bool baseStartUpdate() {
+  baseSetEnabled(false);
+  setUpdating(true);
+  for (int ms = 0; ms < 500; ms++) {
+    delay(1);
+    portENTER_CRITICAL(&state_mux);
+    bool done = parked;
+    portEXIT_CRITICAL(&state_mux);
+    if (done) {
+      // A flash erase stops the control task for longer than usual: it must not reset the chip in mid-update.
+      esp_task_wdt_init(UPDATE_WATCHDOG_S, true);
+      return true;
+    }
+  }
+  return false;
+}
+
+void baseEndUpdate() {
+  esp_task_wdt_init(CONTROL_WATCHDOG_S, true);
+  setUpdating(false);
 }
 
 // ---------------- Wheel speed controller ----------------
@@ -121,9 +160,10 @@ static void controlTask(void *) {
 
     // 3. Command with safety timeout.
     float vx, vy, wz;
-    bool active;
+    bool active, parking;
     portENTER_CRITICAL(&state_mux);
-    active = enabled && !stop_robot && !stop_all && (millis() - cmd_time_ms) < CMD_TIMEOUT_MS;
+    parking = updating && !parked;
+    active = enabled && !updating && !stop_robot && !stop_all && (millis() - cmd_time_ms) < CMD_TIMEOUT_MS;
     vx = cmd_vx;
     vy = cmd_vy;
     wz = cmd_wz;
@@ -141,6 +181,7 @@ static void controlTask(void *) {
     // 5. Wheel PI -> motors.
     int pwm[4];
     for (int w = 0; w < 4; w++) pwm[w] = wheelControl(w, target[w], filt[w], dt);
+    if (parking) motorsRewrite();  // really send the zeros, even if they were sent before
     bool motors_ok = motorsWrite(pwm);
 
     // 6. Share state.
@@ -152,6 +193,7 @@ static void controlTask(void *) {
     state.vy = mvy;
     state.wz = mwz;
     if (!motors_ok) state.motor_errors++;
+    if (parking && motors_ok && updating) parked = true;
     for (int w = 0; w < 4; w++) {
       state.target[w] = target[w];
       state.measured[w] = filt[w];

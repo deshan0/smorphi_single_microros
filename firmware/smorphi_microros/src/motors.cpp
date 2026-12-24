@@ -58,6 +58,10 @@ bool motorsBegin() {
   return true;
 }
 
+void motorsRewrite() {
+  for (int w = 0; w < 4; w++) last_pwm[w] = UNKNOWN;
+}
+
 bool motorsWrite(const int pwm[4]) {
   bool refresh = ++cycles >= REFRESH_CYCLES;
   if (refresh) {
