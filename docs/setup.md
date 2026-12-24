@@ -6,7 +6,7 @@ downloading.
 ## 1. What you need
 
 - Smorphi Single with master board **V2.8** (ESP32 + Adafruit Motor Shield V2) and a charged battery
-- USB cable for the ESP32 (for flashing only; the robot runs over Wi-Fi)
+- USB cable for the ESP32 (for the first flash and the settings; the robot runs over Wi-Fi)
 - A **2.4 GHz** Wi-Fi network shared by the PC and the robot (the ESP32 can't use 5 GHz)
 - Ubuntu 22.04 PC
 
@@ -48,7 +48,7 @@ robot can reach the agent on UDP 8888. Tested: odometry arrives on the PC at ~18
 
 ```bash
 mkdir -p ~/smorphi_ws/src && cd ~/smorphi_ws/src
-git clone <this repository> smorphi_single_microros
+git clone https://github.com/deshan0/smorphi_single_microros.git
 cd ~/smorphi_ws && source /opt/ros/humble/setup.bash
 colcon build --symlink-install
 ```
@@ -84,7 +84,7 @@ Edit `include/secrets.h`:
 Find the PC's IP with `ip -4 addr` (on the interface connected to the same Wi-Fi). `secrets.h` is git-ignored.
 
 These values are only defaults. You can also leave `secrets.h` out and set everything on the robot over USB
-(see [multi_robot.md](multi_robot.md)); values saved on the robot win over `secrets.h`.
+(see [settings.md](settings.md)); values saved on the robot win over `secrets.h`.
 
 Before the first flash, check the wiring with the calibration tool ([calibration.md](calibration.md)). Then:
 ```bash
@@ -93,6 +93,8 @@ pio run -t upload
 - If the upload stalls at `Connecting...`, **hold the BOOT button** until it starts writing.
 - After `SUCCESS`, **press EN** (reset). Auto-reset is not reliable on this board.
 - The first build downloads and compiles micro-ROS. This takes several minutes.
+- Later updates can go over Wi-Fi, without cable or buttons: set a password once with `ota <password>`, see
+  [settings.md](settings.md#update-over-wi-fi).
 
 Check the serial output (`pio device monitor`, 115200 baud; close it before the next upload):
 ```

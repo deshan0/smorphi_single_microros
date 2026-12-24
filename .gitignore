@@ -13,7 +13,3 @@ log/
 # Python
 __pycache__/
 *.pyc
-# Private working notes (kept locally, not published)
-docs/handoff.md
-docs/plan.md
-CLAUDE.local.md

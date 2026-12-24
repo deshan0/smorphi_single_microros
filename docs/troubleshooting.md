@@ -7,8 +7,10 @@
 | Upload stalls at `Connecting.....` | Hold **BOOT** until writing starts. The board's auto-reset is unreliable. |
 | Upload finished, but the robot does nothing | Press **EN** (reset) after every upload. |
 | `could not open port /dev/ttyUSB0` | A serial monitor is still open: close `pio device monitor` (or any other program using the port). Check that your user is in the `dialout` group. |
-| `secrets.h: No such file` | Copy `include/secrets.h.example` to `include/secrets.h`. |
 | Build fails in the micro-ROS library step | Keep the pinned versions in `platformio.ini`: `espressif32@6.9.0`. Newer platform versions break the `micro_ros_platformio` build script. Delete `.pio/` and build again. |
+| Wi-Fi update: `No response from the ESP` | Updates are off (`show` prints `ota (off)`), the address is wrong, or the robot is on another network. See [settings.md](settings.md#update-over-wi-fi). |
+| Wi-Fi update: `Authentication Failed` | Wrong password. Set a new one over USB with `ota <password>`, then `reboot`. |
+| Wi-Fi update: `No response from device` after `Authenticating...OK` | The PC's firewall blocks the robot's incoming connection. |
 
 ## Robot doesn't connect
 
